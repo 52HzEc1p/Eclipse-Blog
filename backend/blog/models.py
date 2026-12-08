@@ -180,6 +180,11 @@ class Post(models.Model):
         verbose_name = '文章'
         verbose_name_plural = '文章'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', 'section', '-created_at'], name='post_pub_sec_created_idx'),
+            models.Index(fields=['status', 'is_featured', '-created_at'], name='post_pub_feat_created_idx'),
+            models.Index(fields=['status', '-updated_at'], name='post_pub_updated_idx'),
+        ]
 
     def __str__(self):
         return f'[{self.get_section_display()}] {self.title}'
@@ -193,9 +198,9 @@ class Post(models.Model):
         super().save(*args, **kwargs)
 
     def increment_views(self):
-        """阅读量 +1"""
-        self.views_count = models.F('views_count') + 1
-        self.save(update_fields=['views_count'])
+        """原子递增阅读量，不触发 updated_at 更新"""
+        Post.objects.filter(pk=self.pk).update(views_count=models.F('views_count') + 1)
+        self.views_count = (self.views_count or 0) + 1
 
 
 class MediaImage(models.Model):
@@ -275,7 +280,7 @@ class AboutContactLink(models.Model):
     )
     name = models.CharField('名称', max_length=60)
     value = models.CharField('说明', max_length=120)
-    url = models.URLField('链接')
+    url = models.URLField('链接', blank=True, default='')
     sort_order = models.PositiveSmallIntegerField('排序', default=0)
     is_visible = models.BooleanField('前台显示', default=True)
 
@@ -373,6 +378,12 @@ class Comment(models.Model):
         verbose_name = '评论'
         verbose_name_plural = '评论'
         ordering = ['created_at']
+        indexes = [
+            models.Index(
+                fields=['post', 'is_approved', 'parent', 'created_at'],
+                name='comment_post_approved_idx',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.nickname}: {self.content[:30]}'

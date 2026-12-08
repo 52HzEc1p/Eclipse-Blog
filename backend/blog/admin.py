@@ -1,9 +1,15 @@
+import json
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db import models
+from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.html import format_html
-from urllib.parse import parse_qs, urlparse
+from django.utils.safestring import mark_safe
+from django.utils.text import Truncator
 
 from .models import (
     AboutContactLink,
@@ -14,16 +20,44 @@ from .models import (
     MediaImage,
     Post,
     PostStatus,
+    PostType,
     SectionPage,
     SectionPageFilter,
     SectionPageTag,
     Tag,
 )
+from .signals import invalidate_feed_caches
+from .validators import ImageValidationError, validate_uploaded_image
 
 
 admin.site.site_header = 'Eclipse Content Studio'
 admin.site.site_title = 'Eclipse Admin'
 admin.site.index_title = '内容工作台'
+
+
+class PrettyJSONWidget(forms.Textarea):
+    """格式化显示 JSON，保留中文字符不转义为 \\uXXXX"""
+
+    def format_value(self, value):
+        if value is None or value == '':
+            return ''
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (ValueError, TypeError):
+                return value
+        try:
+            return json.dumps(value, ensure_ascii=False, indent=2)
+        except (TypeError, ValueError):
+            return super().format_value(value)
+
+
+def _render_section_badge(section_code, section_label):
+    return format_html(
+        '<span class="ec-badge ec-badge--{}">{}</span>',
+        section_code,
+        section_label,
+    )
 
 
 class AboutFacetInline(admin.TabularInline):
@@ -40,7 +74,14 @@ class AboutContactLinkInline(admin.TabularInline):
 
 @admin.register(AboutPage)
 class AboutPageAdmin(admin.ModelAdmin):
-    list_display = ['brand_name', 'kicker', 'updated_at']
+    list_display = [
+        'brand_name',
+        'kicker',
+        'visible_facets_count',
+        'visible_contacts_count',
+        'frontend_link',
+        'updated_at',
+    ]
     readonly_fields = ['updated_at']
     inlines = [AboutFacetInline, AboutContactLinkInline]
     save_on_top = True
@@ -51,7 +92,7 @@ class AboutPageAdmin(admin.ModelAdmin):
         ('身份卡片', {
             'fields': ('identity_mark', 'identity_name', 'identity_meta'),
         }),
-        ('正在做的事', {
+        ('Current Direction', {
             'fields': ('current_direction_label', 'current_direction'),
         }),
         ('Contact', {
@@ -71,6 +112,30 @@ class AboutPageAdmin(admin.ModelAdmin):
         }
     }
 
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                _visible_facets=Count('facets', filter=Q(facets__is_visible=True), distinct=True),
+                _visible_contacts=Count('contacts', filter=Q(contacts__is_visible=True), distinct=True),
+            )
+        )
+
+    @admin.display(description='展示卡片')
+    def visible_facets_count(self, obj):
+        return f'{getattr(obj, "_visible_facets", 0)} 项'
+
+    @admin.display(description='联系方式')
+    def visible_contacts_count(self, obj):
+        return f'{getattr(obj, "_visible_contacts", 0)} 项'
+
+    @admin.display(description='前台')
+    def frontend_link(self, obj):
+        return mark_safe(
+            '<a class="ec-front-link" href="/about" target="_blank" rel="noopener">查看 About ↗</a>'
+        )
+
 
 class SectionPageTagInline(admin.TabularInline):
     model = SectionPageTag
@@ -86,7 +151,16 @@ class SectionPageFilterInline(admin.TabularInline):
 
 @admin.register(SectionPage)
 class SectionPageAdmin(admin.ModelAdmin):
-    list_display = ['section', 'title', 'eyebrow', 'updated_at']
+    list_display = [
+        'section_badge',
+        'title',
+        'eyebrow',
+        'visible_tags_count',
+        'visible_filters_count',
+        'frontend_link',
+        'updated_at',
+    ]
+    list_display_links = ['section_badge', 'title']
     list_filter = ['section']
     search_fields = ['title', 'description', 'manifesto']
     readonly_fields = ['updated_at']
@@ -101,7 +175,7 @@ class SectionPageAdmin(admin.ModelAdmin):
         }),
         ('页面专属文案 JSON', {
             'fields': ('extra',),
-            'description': '用于 Projects craft cards、Gallery timeline/loadout/run log 等页面特有文字。',
+            'description': '用于 Projects 卡片、Gallery 时间线与侧栏等页面专属文案（已自动格式化中文展示）。',
         }),
         ('系统信息', {
             'classes': ('collapse',),
@@ -116,34 +190,87 @@ class SectionPageAdmin(admin.ModelAdmin):
             })
         },
         models.JSONField: {
-            'widget': forms.Textarea(attrs={
+            'widget': PrettyJSONWidget(attrs={
                 'rows': 18,
-                'style': 'font-family: Cascadia Code, JetBrains Mono, Consolas, monospace; font-size: 13px; line-height: 1.55;',
+                'style': 'font-family: Cascadia Code, JetBrains Mono, Consolas, monospace; font-size: 13px; line-height: 1.6;',
             })
         },
     }
 
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                _visible_tags=Count('tags', filter=Q(tags__is_visible=True), distinct=True),
+                _visible_filters=Count('filters', filter=Q(filters__is_visible=True), distinct=True),
+            )
+        )
+
+    @admin.display(description='板块', ordering='section')
+    def section_badge(self, obj):
+        return _render_section_badge(obj.section, obj.get_section_display())
+
+    @admin.display(description='展示标签')
+    def visible_tags_count(self, obj):
+        return f'{getattr(obj, "_visible_tags", 0)} 个'
+
+    @admin.display(description='筛选胶囊')
+    def visible_filters_count(self, obj):
+        return f'{getattr(obj, "_visible_filters", 0)} 个'
+
+    @admin.display(description='前台')
+    def frontend_link(self, obj):
+        return format_html(
+            '<a class="ec-front-link" href="/{}" target="_blank" rel="noopener">打开板块 ↗</a>',
+            obj.section,
+        )
+
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ['name', 'slug', 'section', 'description']
+    list_display = ['name', 'slug', 'section_badge', 'post_count', 'description']
     list_filter = ['section']
     search_fields = ['name', 'description']
     prepopulated_fields = {'slug': ('name',)}
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_post_count=Count('posts', distinct=True))
+
+    @admin.display(description='所属板块', ordering='section')
+    def section_badge(self, obj):
+        return _render_section_badge(obj.section, obj.get_section_display())
+
+    @admin.display(description='文章数', ordering='_post_count')
+    def post_count(self, obj):
+        return f'{getattr(obj, "_post_count", 0)} 篇'
+
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
-    list_display = ['name', 'slug', 'color', 'color_preview']
+    list_display = ['name', 'slug', 'color', 'color_preview', 'post_count']
     search_fields = ['name', 'slug']
     prepopulated_fields = {'slug': ('name',)}
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_post_count=Count('posts', distinct=True))
 
     @admin.display(description='预览')
     def color_preview(self, obj):
         return format_html(
-            '<span style="display:inline-block;width:52px;height:18px;border-radius:4px;background:{};border:1px solid rgba(0,0,0,.18);"></span>',
+            '<span style="display:inline-flex;align-items:center;gap:6px;">'
+            '<span style="display:inline-block;width:16px;height:16px;border-radius:4px;background:{};border:1px solid rgba(0,0,0,.22);"></span>'
+            '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid {};color:{};">#{}</span>'
+            '</span>',
             obj.color,
+            obj.color,
+            obj.color,
+            obj.name,
         )
+
+    @admin.display(description='关联文章', ordering='_post_count')
+    def post_count(self, obj):
+        return f'{getattr(obj, "_post_count", 0)} 篇'
 
 
 @admin.register(Post)
@@ -157,19 +284,25 @@ class PostAdmin(admin.ModelAdmin):
             field.strip = False
         return field
 
+    list_select_related = ['category']
     list_display = [
+        'cover_thumb',
         'title',
-        'section',
-        'post_type',
+        'section_badge',
+        'type_badge',
+        'category',
         'status',
         'is_featured',
         'views_count',
         'published_at',
-        'updated_at',
+        'frontend_link',
     ]
+    list_display_links = ['cover_thumb', 'title']
     list_filter = ['section', 'post_type', 'status', 'is_featured', 'category', 'tags']
     list_editable = ['status', 'is_featured']
-    search_fields = ['title', 'excerpt', 'content']
+    list_per_page = 25
+    show_full_result_count = False
+    search_fields = ['title', 'slug', 'excerpt', 'content']
     prepopulated_fields = {'slug': ('title',)}
     filter_horizontal = ['tags']
     date_hierarchy = 'created_at'
@@ -181,7 +314,13 @@ class PostAdmin(admin.ModelAdmin):
         'updated_at',
     ]
     save_on_top = True
-    actions = ['publish_posts', 'move_to_draft', 'mark_featured', 'unmark_featured']
+    actions = [
+        'publish_posts',
+        'move_to_draft',
+        'mark_featured',
+        'unmark_featured',
+        'duplicate_as_draft',
+    ]
     formfield_overrides = {
         models.TextField: {
             'widget': forms.Textarea(attrs={
@@ -221,6 +360,41 @@ class PostAdmin(admin.ModelAdmin):
         if obj.status == PostStatus.PUBLISHED and not obj.published_at:
             obj.published_at = timezone.now()
         super().save_model(request, obj, form, change)
+
+    @admin.display(description='封面')
+    def cover_thumb(self, obj):
+        if not obj.cover_image:
+            return mark_safe('<span class="ec-thumb--empty">无封面</span>')
+        return format_html(
+            '<img class="ec-thumb" src="{}" data-full-src="{}" alt="{}" loading="lazy" />',
+            obj.cover_image.url,
+            obj.cover_image.url,
+            obj.title,
+        )
+
+    @admin.display(description='板块', ordering='section')
+    def section_badge(self, obj):
+        return _render_section_badge(obj.section, obj.get_section_display())
+
+    @admin.display(description='类型', ordering='post_type')
+    def type_badge(self, obj):
+        kind = 'video' if obj.post_type == PostType.VIDEO else 'article'
+        return format_html(
+            '<span class="ec-badge ec-badge--{}">{}</span>',
+            kind,
+            obj.get_post_type_display(),
+        )
+
+    @admin.display(description='前台')
+    def frontend_link(self, obj):
+        if obj.status != PostStatus.PUBLISHED:
+            return mark_safe('<span class="ec-badge ec-badge--draft">未发布</span>')
+        encoded_slug = quote(obj.slug, safe='-_.~')
+        return format_html(
+            '<a class="ec-front-link" href="/{}/{}" target="_blank" rel="noopener">查看 ↗</a>',
+            obj.section,
+            encoded_slug,
+        )
 
     @admin.display(description='封面预览')
     def cover_preview(self, obj):
@@ -313,44 +487,161 @@ class PostAdmin(admin.ModelAdmin):
 
     @admin.action(description='发布选中的内容')
     def publish_posts(self, request, queryset):
-        queryset.update(status=PostStatus.PUBLISHED, published_at=timezone.now())
+        now = timezone.now()
+        queryset.filter(published_at__isnull=True).update(status=PostStatus.PUBLISHED, published_at=now)
+        updated = queryset.update(status=PostStatus.PUBLISHED)
+        invalidate_feed_caches()
+        self.message_user(request, f'已发布 {updated} 篇内容并刷新 Sitemap/RSS 缓存。', messages.SUCCESS)
 
     @admin.action(description='移回草稿')
     def move_to_draft(self, request, queryset):
-        queryset.update(status=PostStatus.DRAFT)
+        updated = queryset.update(status=PostStatus.DRAFT)
+        invalidate_feed_caches()
+        self.message_user(request, f'已将 {updated} 篇内容移回草稿。', messages.INFO)
 
     @admin.action(description='设为精选')
     def mark_featured(self, request, queryset):
-        queryset.update(is_featured=True)
+        updated = queryset.update(is_featured=True)
+        self.message_user(request, f'已将 {updated} 篇内容设为精选。', messages.SUCCESS)
 
     @admin.action(description='取消精选')
     def unmark_featured(self, request, queryset):
-        queryset.update(is_featured=False)
+        updated = queryset.update(is_featured=False)
+        self.message_user(request, f'已取消 {updated} 篇内容的精选标记。', messages.INFO)
+
+    @admin.action(description='复制为草稿副本')
+    def duplicate_as_draft(self, request, queryset):
+        created = 0
+        for post in queryset.prefetch_related('tags'):
+            base_slug = f'{post.slug[:180]}-copy'
+            candidate = base_slug
+            suffix = 2
+            while Post.objects.filter(slug=candidate).exists():
+                candidate = f'{base_slug}-{suffix}'
+                suffix += 1
+            tags = list(post.tags.all())
+            cloned = Post.objects.create(
+                title=f'{post.title[:190]}（副本）',
+                slug=candidate,
+                excerpt=post.excerpt,
+                content=post.content,
+                cover_image=post.cover_image,
+                section=post.section,
+                post_type=post.post_type,
+                category=post.category,
+                status=PostStatus.DRAFT,
+                is_featured=False,
+                video_url=post.video_url,
+                views_count=0,
+                published_at=None,
+            )
+            if tags:
+                cloned.tags.set(tags)
+            created += 1
+        self.message_user(request, f'已复制 {created} 篇内容为草稿副本。', messages.SUCCESS)
 
 
 @admin.register(Comment)
 class CommentAdmin(admin.ModelAdmin):
-    list_display = ['nickname', 'post', 'is_approved', 'created_at']
+    list_select_related = ['post', 'parent']
+    list_display = ['nickname', 'content_preview', 'post', 'reply_target', 'is_approved', 'created_at']
     list_filter = ['is_approved', 'created_at']
     list_editable = ['is_approved']
     search_fields = ['nickname', 'content', 'post__title']
     actions = ['approve_comments', 'reject_comments']
 
+    @admin.display(description='评论摘要')
+    def content_preview(self, obj):
+        return Truncator(obj.content).chars(64)
+
+    @admin.display(description='回复对象')
+    def reply_target(self, obj):
+        if not obj.parent_id:
+            return '主评论'
+        return f'@{obj.parent.nickname}'
+
     @admin.action(description='审核通过')
     def approve_comments(self, request, queryset):
-        queryset.update(is_approved=True)
+        updated = queryset.update(is_approved=True)
+        self.message_user(request, f'已审核通过 {updated} 条评论。', messages.SUCCESS)
 
     @admin.action(description='取消通过')
     def reject_comments(self, request, queryset):
-        queryset.update(is_approved=False)
+        updated = queryset.update(is_approved=False)
+        self.message_user(request, f'已取消通过 {updated} 条评论。', messages.INFO)
+
+
+class MediaImageAdminForm(forms.ModelForm):
+    class Meta:
+        model = MediaImage
+        fields = ['image']
+
+    def clean_image(self):
+        uploaded = self.cleaned_data.get('image')
+        if uploaded and hasattr(uploaded, 'content_type'):
+            try:
+                validate_uploaded_image(uploaded)
+            except ImageValidationError as exc:
+                raise forms.ValidationError(str(exc))
+        return uploaded
 
 
 @admin.register(MediaImage)
 class MediaImageAdmin(admin.ModelAdmin):
-    list_display = ['id', 'image', 'uploaded_at', 'image_url']
+    form = MediaImageAdminForm
+    list_display = ['thumb_preview', 'filename_display', 'quick_copy', 'uploaded_at']
+    list_display_links = ['thumb_preview', 'filename_display']
+    search_fields = ['image']
+    date_hierarchy = 'uploaded_at'
     readonly_fields = ['uploaded_at', 'image_url', 'markdown_url', 'preview']
     fields = ['image', 'preview', 'image_url', 'markdown_url', 'uploaded_at']
     list_per_page = 30
+
+    @admin.display(description='缩略图')
+    def thumb_preview(self, obj):
+        if not obj.image:
+            return mark_safe('<span class="ec-thumb--empty">空</span>')
+        return format_html(
+            '<img class="ec-thumb" src="{}" data-full-src="{}" alt="{}" loading="lazy" />',
+            obj.url,
+            obj.url,
+            Path(obj.image.name).name,
+        )
+
+    @admin.display(description='文件', ordering='image')
+    def filename_display(self, obj):
+        if not obj.image:
+            return '—'
+        name = Path(obj.image.name).name
+        size_label = ''
+        try:
+            size_kb = obj.image.size / 1024
+            size_label = f'{size_kb:.0f} KB' if size_kb < 1024 else f'{size_kb / 1024:.2f} MB'
+        except OSError:
+            size_label = ''
+        if size_label:
+            return format_html(
+                '<strong>{}</strong><br><span style="font-size:11.5px;color:var(--ec-muted);">{} · {}</span>',
+                name,
+                obj.image.name,
+                size_label,
+            )
+        return format_html('<strong>{}</strong>', name)
+
+    @admin.display(description='快捷复制')
+    def quick_copy(self, obj):
+        if not obj.image:
+            return '—'
+        alt = Path(obj.image.name).stem or '图片'
+        markdown = f'![{alt}]({obj.url})'
+        return format_html(
+            '<span class="ec-copy-group">'
+            '<button type="button" class="ec-copy-btn" data-copy-text="{}">复制 URL</button>'
+            '<button type="button" class="ec-copy-btn" data-copy-text="{}">复制 Markdown</button>'
+            '</span>',
+            obj.url,
+            markdown,
+        )
 
     @admin.display(description='预览')
     def preview(self, obj):
@@ -366,7 +657,11 @@ class MediaImageAdmin(admin.ModelAdmin):
         if not obj.pk:
             return '上传后生成 URL'
         return format_html(
-            '<input value="{}" readonly style="width:100%;font-family:monospace;padding:6px 8px;" />',
+            '<div style="display:flex;gap:8px;align-items:center;max-width:680px;">'
+            '<input value="{}" readonly style="flex:1;font-family:monospace;padding:6px 8px;" />'
+            '<button type="button" class="ec-copy-btn" data-copy-text="{}">复制</button>'
+            '</div>',
+            obj.url,
             obj.url,
         )
 
@@ -376,6 +671,10 @@ class MediaImageAdmin(admin.ModelAdmin):
             return '上传后生成 Markdown 引用'
         markdown = f'![图片]({obj.url})'
         return format_html(
-            '<input value="{}" readonly style="width:100%;font-family:monospace;padding:6px 8px;" />',
+            '<div style="display:flex;gap:8px;align-items:center;max-width:680px;">'
+            '<input value="{}" readonly style="flex:1;font-family:monospace;padding:6px 8px;" />'
+            '<button type="button" class="ec-copy-btn" data-copy-text="{}">复制</button>'
+            '</div>',
+            markdown,
             markdown,
         )

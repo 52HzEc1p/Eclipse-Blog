@@ -2,8 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GooeyNav from '../effects/GooeyNav.vue'
-import DecryptedText from '../effects/DecryptedText.vue'
-import { site } from '../../config/site'
+import BrandLogo from './BrandLogo.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -76,38 +75,9 @@ function getSocialIcon(icon) {
   <nav class="navbar">
     <div class="navbar-inner">
       <div class="brand-cluster">
-        <a
-          href="/about"
-          class="about-link"
-          :class="{ active: route.path === '/about' }"
-          @mousedown.prevent.stop="requestRoute('/about')"
-          @pointerdown.prevent.stop="requestRoute('/about')"
-          @click.prevent.stop="requestRoute('/about')"
-        >
-          About
-        </a>
-
         <a href="/" class="navbar-logo" aria-label="返回首页" @click.prevent="requestRoute('/')">
-          <DecryptedText
-            :text="site.name"
-            :speed="40"
-            :max-iterations="8"
-            class="logo-text"
-          />
+          <BrandLogo :size="30" />
         </a>
-
-        <div class="social-links" aria-label="社交媒体">
-          <a
-            v-for="social in socialLinks"
-            :key="social.name"
-            class="social-link"
-            :href="social.url"
-            :aria-label="social.name"
-            target="_blank"
-            rel="noreferrer"
-            v-html="getSocialIcon(social.icon)"
-          ></a>
-        </div>
       </div>
 
       <div class="navbar-center">
@@ -123,7 +93,31 @@ function getSocialIcon(icon) {
         />
       </div>
 
-      <div class="navbar-spacer"></div>
+      <div class="navbar-actions">
+        <div class="social-links" aria-label="社交媒体">
+          <a
+            v-for="social in socialLinks"
+            :key="social.name"
+            class="social-link"
+            :href="social.url"
+            :aria-label="social.name"
+            target="_blank"
+            rel="noreferrer"
+            v-html="getSocialIcon(social.icon)"
+          ></a>
+        </div>
+
+        <a
+          href="/about"
+          class="about-link"
+          :class="{ active: route.path === '/about' }"
+          @mousedown.prevent.stop="requestRoute('/about')"
+          @pointerdown.prevent.stop="requestRoute('/about')"
+          @click.prevent.stop="requestRoute('/about')"
+        >
+          About
+        </a>
+      </div>
 
       <button
         class="mobile-menu-btn"
@@ -138,15 +132,6 @@ function getSocialIcon(icon) {
 
     <div class="mobile-menu" :class="{ open: mobileMenuOpen }">
       <a
-        href="/about"
-        class="mobile-link"
-        @mousedown.prevent.stop="requestRoute('/about')"
-        @pointerdown.prevent.stop="requestRoute('/about')"
-        @click.prevent.stop="requestRoute('/about')"
-      >
-        About
-      </a>
-      <a
         v-for="link in navLinks"
         :key="link.path"
         :href="link.path"
@@ -154,6 +139,15 @@ function getSocialIcon(icon) {
         @click.prevent="requestRoute(link.path)"
       >
         {{ link.name }}
+      </a>
+      <a
+        href="/about"
+        class="mobile-link"
+        @mousedown.prevent.stop="requestRoute('/about')"
+        @pointerdown.prevent.stop="requestRoute('/about')"
+        @click.prevent.stop="requestRoute('/about')"
+      >
+        About
       </a>
       <div class="mobile-socials">
         <a
@@ -194,24 +188,45 @@ function getSocialIcon(icon) {
 }
 
 .brand-cluster {
-  min-width: 260px;
+  min-width: 240px;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
+}
+
+.navbar-logo {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.navbar-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.navbar-actions {
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 12px;
   flex-shrink: 0;
 }
 
 .about-link {
-  min-height: 40px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
-  padding: 0 12px;
+  padding: 0 13px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 8px;
-  color: rgba(236, 241, 255, 0.72);
+  color: rgba(236, 241, 255, 0.74);
   text-decoration: none;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   background: rgba(255, 255, 255, 0.035);
   transition: color 0.22s ease, border-color 0.22s ease, background 0.22s ease;
 
@@ -220,19 +235,6 @@ function getSocialIcon(icon) {
     color: #ffffff;
     border-color: rgba(125, 139, 255, 0.52);
     background: rgba(99, 102, 241, 0.14);
-  }
-}
-
-.navbar-logo {
-  text-decoration: none;
-  flex-shrink: 0;
-
-  .logo-text {
-    font-family: var(--font-heading);
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--color-ink);
-    letter-spacing: 0;
   }
 }
 
@@ -268,18 +270,6 @@ function getSocialIcon(icon) {
     background: rgba(255, 255, 255, 0.075);
     transform: translateY(-1px);
   }
-}
-
-.navbar-center {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-}
-
-.navbar-spacer {
-  width: 260px;
-  flex-shrink: 0;
-  visibility: hidden;
 }
 
 .mobile-menu-btn {
@@ -347,12 +337,9 @@ function getSocialIcon(icon) {
 }
 
 @media (max-width: 980px) {
-  .brand-cluster {
+  .brand-cluster,
+  .navbar-actions {
     min-width: auto;
-  }
-
-  .navbar-spacer {
-    width: 190px;
   }
 
   .social-links {
@@ -362,8 +349,7 @@ function getSocialIcon(icon) {
 
 @media (max-width: 768px) {
   .navbar-center { display: none; }
-  .navbar-spacer { display: none; }
+  .navbar-actions { display: none; }
   .mobile-menu-btn { display: block; }
-  .about-link { display: none; }
 }
 </style>

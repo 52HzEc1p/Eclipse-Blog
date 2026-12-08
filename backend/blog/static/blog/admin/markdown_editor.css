@@ -1,16 +1,16 @@
 .post-studio {
-  --studio-paper: #fff; --studio-ground: #f4f3ef; --studio-ink: #252c32;
-  --studio-muted: #69716f; --studio-line: #dddcd5; --studio-accent: #24635d;
+  --studio-paper: #fff; --studio-ground: #f5f4f0; --studio-ink: #1d1c21;
+  --studio-muted: #6b6872; --studio-line: #e2dfd7; --studio-accent: #9f1d24;
   background: var(--studio-ground);
 }
 html[data-theme="dark"] .post-studio {
-  --studio-paper: #202423; --studio-ground: #171b1a; --studio-ink: #e2e6e3;
-  --studio-muted: #a4aea8; --studio-line: #3b4440; --studio-accent: #a3d1c5;
+  --studio-paper: #18161e; --studio-ground: #111015; --studio-ink: #e7e4e0;
+  --studio-muted: #9e98a6; --studio-line: #2a2634; --studio-accent: #f87171;
 }
 @media (prefers-color-scheme: dark) {
   html[data-theme="auto"] .post-studio {
-    --studio-paper: #202423; --studio-ground: #171b1a; --studio-ink: #e2e6e3;
-    --studio-muted: #a4aea8; --studio-line: #3b4440; --studio-accent: #a3d1c5;
+    --studio-paper: #18161e; --studio-ground: #111015; --studio-ink: #e7e4e0;
+    --studio-muted: #9e98a6; --studio-line: #2a2634; --studio-accent: #f87171;
   }
 }
 .post-studio #content { padding: 24px 32px; min-width: 0; max-width: 1600px; margin: 0 auto; width: 100%; box-sizing: border-box; }
@@ -23,12 +23,24 @@ html[data-theme="dark"] .post-studio {
 }
 .studio-back { font-size: 14px; font-weight: 600; }
 .post-studio #studio-save-status { flex: 1; font-size: 12px; color: var(--studio-muted); }
+.post-studio .studio-word-count {
+  font-size: 12px; color: var(--studio-muted); font-variant-numeric: tabular-nums;
+  padding: 4px 10px; border-radius: 999px; background: var(--studio-paper);
+  border: 1px solid var(--studio-line); white-space: nowrap;
+}
+.post-studio .studio-word-count:empty { display: none; }
+.post-studio .studio-preview-link {
+  background: var(--studio-paper); color: var(--studio-ink); border: 1px solid var(--studio-line);
+  padding: 8px 13px; border-radius: 6px; font-size: 13px; text-decoration: none; white-space: nowrap;
+}
+.post-studio .studio-preview-link:hover { border-color: var(--studio-accent); color: var(--studio-accent); }
 .post-studio button#studio-toggle-settings, .post-studio .studio-notice button {
   background: var(--studio-paper); color: var(--studio-ink); border: 1px solid var(--studio-line);
-  padding: 9px 15px; border-radius: 5px; cursor: pointer; font-size: 13px; white-space: nowrap;
+  padding: 9px 15px; border-radius: 6px; cursor: pointer; font-size: 13px; white-space: nowrap;
 }
 .post-studio #studio-toggle-settings[aria-expanded="true"] { border-color: var(--studio-accent); color: var(--studio-accent); }
-.post-studio .studio-bar input[type="submit"] { margin: 0; padding: 10px 22px; background: #24635d; color: #fff; border-radius: 5px; }
+.post-studio .studio-bar input[type="submit"] { margin: 0; padding: 10px 22px; background: #9f1d24; color: #fff; border-radius: 6px; }
+.post-studio .studio-bar input[type="submit"]:hover { background: #b91c1c; }
 .post-studio button:focus-visible, .post-studio input:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 3px; }
 .studio-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 .studio-writing { min-width: 0; background: var(--studio-paper); border: 1px solid var(--studio-line); border-radius: 8px; }

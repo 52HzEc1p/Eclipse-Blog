@@ -1,4 +1,6 @@
+from django.db.models import Q
 from rest_framework import serializers
+from .validators import ImageValidationError, validate_uploaded_image
 from .models import (
     DEFAULT_ABOUT_FACETS,
     DEFAULT_ABOUT_CONTACTS,
@@ -53,11 +55,17 @@ class AboutPageSerializer(serializers.ModelSerializer):
         ]
 
     def get_facets(self, obj):
-        facets = obj.facets.filter(is_visible=True).order_by('sort_order', 'id')
+        facets = sorted(
+            (item for item in obj.facets.all() if item.is_visible),
+            key=lambda item: (item.sort_order, item.id),
+        )
         return AboutFacetSerializer(facets, many=True).data
 
     def get_contacts(self, obj):
-        contacts = obj.contacts.filter(is_visible=True).order_by('sort_order', 'id')
+        contacts = sorted(
+            (item for item in obj.contacts.all() if item.is_visible),
+            key=lambda item: (item.sort_order, item.id),
+        )
         return AboutContactLinkSerializer(contacts, many=True).data
 
 
@@ -101,17 +109,20 @@ class SectionPageSerializer(serializers.ModelSerializer):
         return {'value': obj.stat_two_value, 'label': obj.stat_two_label}
 
     def get_tags(self, obj):
-        return list(
-            obj.tags
-            .filter(is_visible=True)
-            .order_by('sort_order', 'id')
-            .values_list('name', flat=True)
+        tags = sorted(
+            (item for item in obj.tags.all() if item.is_visible),
+            key=lambda item: (item.sort_order, item.id),
         )
+        return [item.name for item in tags]
 
     def get_filters(self, obj):
+        filters_qs = sorted(
+            (item for item in obj.filters.all() if item.is_visible),
+            key=lambda item: (item.sort_order, item.id),
+        )
         return [
             {'name': item.name, 'slug': item.slug or None}
-            for item in obj.filters.filter(is_visible=True).order_by('sort_order', 'id')
+            for item in filters_qs
         ]
 
 
@@ -171,10 +182,12 @@ class PostListSerializer(serializers.ModelSerializer):
 
 
 class PostDetailSerializer(serializers.ModelSerializer):
-    """文章详情序列化器 — 含正文和已审核评论"""
+    """文章详情序列化器 — 含正文、已审核评论及上下篇导航"""
     category = CategorySerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     comments = serializers.SerializerMethodField()
+    prev_post = serializers.SerializerMethodField()
+    next_post = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -183,13 +196,54 @@ class PostDetailSerializer(serializers.ModelSerializer):
             'section', 'post_type', 'category', 'tags',
             'is_featured', 'video_url', 'views_count',
             'created_at', 'updated_at', 'published_at',
-            'comments',
+            'comments', 'prev_post', 'next_post',
         ]
 
     def get_comments(self, obj):
-        # 只返回已审核的顶级评论，嵌套显示子评论
-        top_level = obj.comments.filter(is_approved=True, parent__isnull=True)
+        # 优先复用 prefetch_related 缓存，避免 N+1 查询
+        if hasattr(obj, 'prefetched_top_comments'):
+            top_level = obj.prefetched_top_comments
+        else:
+            top_level = obj.comments.filter(is_approved=True, parent__isnull=True).prefetch_related('replies')
         return CommentWithRepliesSerializer(top_level, many=True).data
+
+    def _get_sibling_posts(self, obj):
+        cache_key = f'_siblings_{obj.pk}'
+        if not hasattr(self, cache_key):
+            base_qs = (
+                Post.objects
+                .filter(status='published', section=obj.section)
+                .exclude(post_type='video', content='')
+            )
+            # 按 -created_at, -id 排序：上一篇是更新的一篇，下一篇是更早的一篇（索引 O(1) 查询）
+            prev_item = (
+                base_qs
+                .filter(
+                    Q(created_at__gt=obj.created_at)
+                    | Q(created_at=obj.created_at, id__gt=obj.id)
+                )
+                .order_by('created_at', 'id')
+                .values('slug', 'title')
+                .first()
+            )
+            next_item = (
+                base_qs
+                .filter(
+                    Q(created_at__lt=obj.created_at)
+                    | Q(created_at=obj.created_at, id__lt=obj.id)
+                )
+                .order_by('-created_at', '-id')
+                .values('slug', 'title')
+                .first()
+            )
+            setattr(self, cache_key, (prev_item, next_item))
+        return getattr(self, cache_key)
+
+    def get_prev_post(self, obj):
+        return self._get_sibling_posts(obj)[0]
+
+    def get_next_post(self, obj):
+        return self._get_sibling_posts(obj)[1]
 
 
 class CommentWithRepliesSerializer(serializers.ModelSerializer):
@@ -201,7 +255,10 @@ class CommentWithRepliesSerializer(serializers.ModelSerializer):
         fields = ['id', 'nickname', 'content', 'created_at', 'replies']
 
     def get_replies(self, obj):
-        replies = obj.replies.filter(is_approved=True)
+        if hasattr(obj, 'prefetched_approved_replies'):
+            replies = obj.prefetched_approved_replies
+        else:
+            replies = obj.replies.filter(is_approved=True)
         return CommentSerializer(replies, many=True).data
 
 
@@ -213,6 +270,13 @@ class MediaImageSerializer(serializers.ModelSerializer):
         model = MediaImage
         fields = ['id', 'image', 'url', 'uploaded_at']
         read_only_fields = ['id', 'url', 'uploaded_at']
+
+    def validate_image(self, value):
+        try:
+            validate_uploaded_image(value)
+        except ImageValidationError as exc:
+            raise serializers.ValidationError(str(exc))
+        return value
 
     def get_url(self, obj):
         request = self.context.get('request')

@@ -8,6 +8,7 @@ export const usePostStore = defineStore('post', () => {
   // 状态
   const posts = ref([])           // 文章列表
   const currentPost = ref(null)   // 当前文章详情
+  const postError = ref(false)    // 详情加载失败状态
   const featured = ref([])        // 精选文章
   const loading = ref(false)      // 加载状态
   const totalCount = ref(0)       // 文章总数
@@ -30,8 +31,13 @@ export const usePostStore = defineStore('post', () => {
   // 获取文章详情
   async function fetchPost(slug) {
     loading.value = true
+    currentPost.value = null
+    postError.value = false
     try {
       currentPost.value = await getPost(slug)
+    } catch {
+      currentPost.value = null
+      postError.value = true
     } finally {
       loading.value = false
     }
@@ -49,7 +55,7 @@ export const usePostStore = defineStore('post', () => {
   }
 
   return {
-    posts, currentPost, featured, latestWorks, loading, totalCount, currentPage,
+    posts, currentPost, postError, featured, latestWorks, loading, totalCount, currentPage,
     fetchPosts, fetchPost, fetchFeatured, fetchLatestWorks,
   }
 })

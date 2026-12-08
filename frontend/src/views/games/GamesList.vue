@@ -183,14 +183,6 @@ function linkAttrs(post) {
 
       <main class="play-grid">
         <section class="play-card background-card">
-          <video
-            class="card-video"
-            :src="wallpaperSrc"
-            autoplay
-            muted
-            loop
-            playsinline
-          ></video>
           <div class="card-scrim"></div>
 
           <div class="stage-head">

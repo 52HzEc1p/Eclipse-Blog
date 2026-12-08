@@ -18,10 +18,13 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
-from blog.views import admin_markdown_image_upload
+from blog.views import admin_clear_cache, admin_markdown_image_upload, rss_feed_xml, sitemap_xml
 
 urlpatterns = [
+    path('sitemap.xml', sitemap_xml, name='sitemap_xml'),
+    path('rss.xml', rss_feed_xml, name='rss_feed_xml'),
     path('admin/blog/upload-image/', admin_markdown_image_upload, name='admin_markdown_image_upload'),
+    path('admin/blog/clear-cache/', admin_clear_cache, name='admin_clear_cache'),
     path('admin/', admin.site.urls),
     path('api/', include('blog.urls')),
 ]

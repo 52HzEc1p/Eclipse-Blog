@@ -23,6 +23,7 @@ const props = defineProps({
 const containerRef = ref(null)
 let renderer = null
 let animationId = null
+let cleanupFn = null
 
 const vertexShader = `
 attribute vec2 uv;
@@ -242,8 +243,10 @@ function initWebGL() {
 
   function resize() {
     if (!container) return
-    const scale = 1
-    renderer.setSize(container.offsetWidth * scale, container.offsetHeight * scale)
+    const width = container.clientWidth || window.innerWidth
+    const height = container.clientHeight || window.innerHeight
+    if (!width || !height) return
+    renderer.setSize(width, height)
     program.uniforms.uResolution.value = new Color(
       gl.canvas.width,
       gl.canvas.height,
@@ -251,6 +254,8 @@ function initWebGL() {
     )
   }
   window.addEventListener('resize', resize)
+  const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
+  resizeObserver?.observe(container)
   resize()
 
   const targetMousePos = { x: 0.5, y: 0.5 }
@@ -259,11 +264,10 @@ function initWebGL() {
   let smoothMouseActive = 0.0
 
   function handleMouseMove(e) {
-    const rect = container.getBoundingClientRect()
-    const x = (e.clientX - rect.left) / rect.width
-    const y = 1.0 - (e.clientY - rect.top) / rect.height
-    targetMousePos.x = x
-    targetMousePos.y = y
+    const width = window.innerWidth || 1
+    const height = window.innerHeight || 1
+    targetMousePos.x = e.clientX / width
+    targetMousePos.y = 1.0 - e.clientY / height
     targetMouseActive = 1.0
   }
 
@@ -272,8 +276,8 @@ function initWebGL() {
   }
 
   if (props.mouseInteraction) {
-    container.addEventListener('mousemove', handleMouseMove)
-    container.addEventListener('mouseleave', handleMouseLeave)
+    window.addEventListener('mousemove', handleMouseMove, { passive: true })
+    document.addEventListener('mouseleave', handleMouseLeave)
   }
 
   function update(t) {
@@ -294,16 +298,27 @@ function initWebGL() {
   }
   animationId = requestAnimationFrame(update)
   container.appendChild(gl.canvas)
+
+  cleanupFn = () => {
+    if (animationId) cancelAnimationFrame(animationId)
+    animationId = null
+    window.removeEventListener('resize', resize)
+    resizeObserver?.disconnect()
+    if (props.mouseInteraction) {
+      window.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseleave', handleMouseLeave)
+    }
+    if (gl.canvas.parentNode) gl.canvas.parentNode.removeChild(gl.canvas)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    renderer = null
+  }
 }
 
 onMounted(() => initWebGL())
 
 onUnmounted(() => {
-  if (animationId) cancelAnimationFrame(animationId)
-  if (renderer) {
-    renderer.gl.getExtension('WEBGL_lose_context')?.loseContext()
-  }
-  renderer = null
+  cleanupFn?.()
+  cleanupFn = null
 })
 </script>
 
@@ -313,11 +328,12 @@ onUnmounted(() => {
 
 <style scoped>
 .galaxy-container {
-  position: absolute;
+  position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   z-index: 0;
   overflow: hidden;
+  pointer-events: none;
 }
 </style>

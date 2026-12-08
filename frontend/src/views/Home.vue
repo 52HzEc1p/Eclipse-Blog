@@ -17,7 +17,8 @@ const scrollRef = ref(null)
 const sectionsRef = ref(null)
 const prefersReducedMotion = ref(false)
 const eyeState = reactive({
-  openProgress: 0.04,
+  openProgress: 0.0,
+  isClosing: false,
 })
 let introTimeline = null
 let isClosingForNavigation = false
@@ -29,29 +30,32 @@ const hasVideo = computed(() => !!videoSrc.value)
 const defaultSectionLinks = [
   {
     section: 'ctf',
+    roman: 'I',
     name: 'Articles',
     path: '/ctf',
     color: 'var(--color-ctf)',
     desc: '文章 · 笔记 · 随笔',
-    icon: 'article',
+    icon: 'blade',
     glowColors: ['#22d3ee', '#38bdf8', '#6366f1'],
   },
   {
     section: 'editing',
+    roman: 'II',
     name: 'Projects',
     path: '/editing',
     color: 'var(--color-editing)',
     desc: '作品 · 演示 · 创作过程',
-    icon: 'film',
+    icon: 'keyframe',
     glowColors: ['#f472b6', '#e879f9', '#fb7185'],
   },
   {
     section: 'games',
+    roman: 'III',
     name: 'Gallery',
     path: '/games',
     color: 'var(--color-games)',
     desc: '影像 · 片段 · 灵感收藏',
-    icon: 'image',
+    icon: 'crosshair',
     glowColors: ['#a78bfa', '#c084fc', '#818cf8'],
   },
 ]
@@ -59,9 +63,12 @@ const sectionLinks = ref(defaultSectionLinks.map(link => ({ ...link })))
 
 function getIcon(name) {
   const icons = {
-    article: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="icon-fill" x="5" y="3" width="14" height="18" rx="2"/><rect class="icon-stroke icon-shell" x="5" y="3" width="14" height="18" rx="2"/><path class="icon-stroke icon-bright" d="M9 8h6M9 12h6M9 16h4"/></svg>`,
-    film: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="icon-fill" x="4" y="4" width="16" height="16" rx="2.5"/><rect class="icon-stroke icon-shell" x="4" y="4" width="16" height="16" rx="2.5"/><path class="icon-stroke" d="M9 4v16M15 4v16"/><path class="icon-stroke icon-bright" d="m11.2 9.6 3.6 2.4-3.6 2.4z"/><circle class="icon-dot" cx="6.5" cy="9" r="0.55"/><circle class="icon-dot" cx="6.5" cy="15" r="0.55"/><circle class="icon-dot" cx="17.5" cy="9" r="0.55"/><circle class="icon-dot" cx="17.5" cy="15" r="0.55"/></svg>`,
-    image: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="icon-fill" x="3" y="3" width="18" height="18" rx="2"/><rect class="icon-stroke icon-shell" x="3" y="3" width="18" height="18" rx="2"/><circle class="icon-dot" cx="8" cy="8" r="1.5"/><path class="icon-stroke icon-bright" d="m3 17 5-5 4 4 4-6 5 7"/></svg>`,
+    // Articles: angular emblem
+    blade: `<svg viewBox="0 0 40 40" aria-hidden="true"><path class="emblem-dim" d="M20 4.5 31 11v14.5L20 35.5 9 25.5V11L20 4.5Z"/><path class="emblem-bright" d="M20 7.5v25M14.5 14 20 19.5 25.5 14"/><path class="emblem-stroke" d="M15.5 25.5 20 30l4.5-4.5"/><circle class="emblem-dot" cx="20" cy="13.5" r="1.4"/></svg>`,
+    // Projects: cinema frame brackets + diamond keyframes
+    keyframe: `<svg viewBox="0 0 40 40" aria-hidden="true"><path class="emblem-dim" d="M6 13V8h5M34 13V8h-5M6 27v5h5M34 27v5h-5"/><path class="emblem-stroke" d="M8 20h6M26 20h6"/><path class="emblem-bright" d="M20 12.5 26 20l-6 7.5L14 20l6-7.5Z"/><path class="emblem-fill" d="M20 15.8 23.4 20 20 24.2 16.6 20 20 15.8Z"/><circle class="emblem-dot" cx="10.5" cy="20" r="1.3"/><circle class="emblem-dot" cx="29.5" cy="20" r="1.3"/></svg>`,
+    // Gallery: crosshair + 4-point star
+    crosshair: `<svg viewBox="0 0 40 40" aria-hidden="true"><circle class="emblem-dim" cx="20" cy="20" r="12.5"/><path class="emblem-stroke" d="M20 4v5.5M20 30.5V36M4 20h5.5M30.5 20H36"/><path class="emblem-bright" d="M20 12.2 22.3 17.7 27.8 20 22.3 22.3 20 27.8 17.7 22.3 12.2 20 17.7 17.7 20 12.2Z"/><circle class="emblem-dot" cx="20" cy="20" r="1.5"/></svg>`,
   }
   return icons[name] || ''
 }
@@ -73,12 +80,13 @@ function navigateTo(path) {
 function closeEyeAndNavigate(path) {
   if (!path || isClosingForNavigation) return
   isClosingForNavigation = true
+  eyeState.isClosing = true
   introTimeline?.kill()
   gsap.killTweensOf(eyeState)
   gsap.killTweensOf(heroRef.value)
   window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   gsap.set(heroRef.value, { opacity: 1, y: 0, filter: 'none' })
-  const eyeDuration = prefersReducedMotion.value ? 1.4 : 2.4
+  const eyeDuration = prefersReducedMotion.value ? 1.0 : 1.55
 
   const closingTargets = [
     titleRef.value,
@@ -93,14 +101,63 @@ function closeEyeAndNavigate(path) {
   tl.to(closingTargets, {
     opacity: 0,
     y: -16,
-    duration: 0.62,
+    duration: 0.45,
     ease: 'power2.in',
   }, 0)
   .to(eyeState, {
-    openProgress: 0.012,
+    openProgress: 0.0,
     duration: eyeDuration,
     ease: 'power3.inOut',
   }, 0)
+}
+
+function playIntro() {
+  isClosingForNavigation = false
+  eyeState.isClosing = false
+  introTimeline?.kill()
+  gsap.killTweensOf([eyeState, titleRef.value, sloganRef.value, scrollRef.value])
+  eyeState.openProgress = 0.0
+  gsap.set(heroRef.value, { opacity: 1, y: 0, filter: 'none' })
+  gsap.set([titleRef.value, sloganRef.value, scrollRef.value], { opacity: 0, y: 0 })
+
+  // Deliberate 3-beat cinematic pacing:
+  // 0.0-0.9s crimson lightning strike -> 0.9-1.7s abyss rift hold -> 1.7-3.7s grand tear expansion
+  const introDuration = prefersReducedMotion.value ? 1.5 : 3.7
+  const titleDelay = prefersReducedMotion.value ? 0.65 : 2.15
+
+  const tl = gsap.timeline({ delay: 0.06 })
+  introTimeline = tl
+
+  tl.to(eyeState, {
+    openProgress: 1,
+    duration: introDuration,
+    ease: 'none',
+  }, 0)
+  .fromTo(titleRef.value, {
+    y: 34,
+    opacity: 0,
+  }, {
+    y: 0,
+    opacity: 1,
+    duration: 1.25,
+    ease: 'power3.out',
+  }, titleDelay)
+  .fromTo(sloganRef.value, {
+    y: 18,
+    opacity: 0,
+  }, {
+    y: 0,
+    opacity: 1,
+    duration: 0.85,
+    ease: 'power3.out',
+  }, '-=0.55')
+  .fromTo(scrollRef.value, {
+    opacity: 0,
+  }, {
+    opacity: 1,
+    duration: 0.55,
+    ease: 'power2.out',
+  }, '-=0.25')
 }
 
 function handleCloseAndNavigate(event) {
@@ -128,35 +185,7 @@ onMounted(() => {
   window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   window.addEventListener('eclipse:home-close-and-navigate', handleCloseAndNavigate)
   prefersReducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const introDuration = prefersReducedMotion.value ? 1.4 : 2.4
-  const titleDelay = prefersReducedMotion.value ? 0.65 : 1.25
-
-  const tl = gsap.timeline({ delay: 0.05 })
-  introTimeline = tl
-  gsap.set(heroRef.value, { opacity: 1, y: 0, filter: 'none' })
-
-  tl.to(eyeState, {
-    openProgress: 1,
-    duration: introDuration,
-    ease: 'power3.inOut',
-  }, 0)
-  .from(titleRef.value, {
-    y: 40,
-    opacity: 0,
-    duration: 1.2,
-    ease: 'power3.out',
-  }, titleDelay)
-  .from(sloganRef.value, {
-    y: 20,
-    opacity: 0,
-    duration: 0.8,
-    ease: 'power3.out',
-  }, '-=0.6')
-  .from(scrollRef.value, {
-    opacity: 0,
-    duration: 0.6,
-    ease: 'power2.out',
-  }, '-=0.3')
+  playIntro()
 
   // 滚动时 Hero 淡出
   gsap.to(heroRef.value, {
@@ -204,21 +233,24 @@ onUnmounted(() => {
         playsinline
       ></video>
 
-      <!-- EvilEye 邪眼背景 -->
+      <!-- EvilEye 邪眼背景 (深渊靛紫 + 蚀之绯红内核 + 猩红雷劈裂隙开屏) -->
       <EvilEye
-        eye-color="#6366f1"
-        :intensity="0.96"
+        eye-color="#5b5ee8"
+        core-color="#dc2626"
+        :core-mix="0.86"
+        :intensity="1.05"
         :pupil-size="0.68"
         :iris-width="0.25"
-        :glow-intensity="0.52"
+        :glow-intensity="0.48"
         :scale="0.95"
         :noise-scale="1"
         :pupil-follow="1.0"
-        :flame-speed="0.62"
+        :flame-speed="0.58"
         :open-progress="eyeState.openProgress"
-        :tremor-intensity="0.72"
-        :tremor-speed="1.15"
-        background-color="#0a0a0f"
+        :is-closing="eyeState.isClosing"
+        :tremor-intensity="0.82"
+        :tremor-speed="1.08"
+        background-color="#09080f"
       />
 
       <!-- 暗色渐变遮罩 (保证文字可读性) -->
@@ -230,9 +262,9 @@ onUnmounted(() => {
         <div ref="titleRef" class="hero-title-wrap">
           <TrueFocus
             :sentence="site.heroTitle"
-            :blur-amount="6"
-            border-color="#6366f1"
-            glow-color="rgba(99, 102, 241, 0.5)"
+            :blur-amount="5"
+            border-color="#dc2626"
+            glow-color="rgba(220, 38, 38, 0.58)"
             :animation-duration="0.6"
             :pause-between-animations="1.5"
             font-size="clamp(48px, 10vw, 100px)"
@@ -242,8 +274,8 @@ onUnmounted(() => {
           <ShinyText
             :text="site.slogan"
             :speed="3"
-            color="#8a8a9a"
-            shine-color="#c4b5fd"
+            color="#b6b0c4"
+            shine-color="#fecaca"
             :spread="120"
             class="slogan-text"
           />
@@ -252,6 +284,16 @@ onUnmounted(() => {
           <span class="scroll-arrow"></span>
         </div>
       </div>
+
+      <button
+        type="button"
+        class="replay-intro-btn"
+        title="重播开屏动画"
+        aria-label="重播开屏动画"
+        @click.stop="playIntro()"
+      >
+        ↻
+      </button>
     </section>
 
     <!-- 板块入口 -->
@@ -276,7 +318,10 @@ onUnmounted(() => {
               class="section-card"
               :style="{ '--accent': s.color }"
             >
-              <div class="card-icon" v-html="getIcon(s.icon)"></div>
+              <div class="card-head">
+                <div class="card-emblem" v-html="getIcon(s.icon)"></div>
+                <span class="card-roman">{{ s.roman }}</span>
+              </div>
               <h3>{{ s.name }}</h3>
               <p>{{ s.desc }}</p>
               <span class="card-arrow">→</span>
@@ -301,11 +346,6 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.home {
-  // Keep the card glow, but do not let its padded edge create horizontal page scrolling.
-  overflow-x: clip;
-}
-
 // === Hero ===
 .hero {
   height: 100vh;
@@ -334,12 +374,14 @@ onUnmounted(() => {
 .hero-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    to bottom,
-    rgba(10, 10, 15, 0.12) 0%,
-    rgba(10, 10, 15, 0.22) 50%,
-    rgba(10, 10, 15, 0.86) 100%
-  );
+  background:
+    radial-gradient(ellipse 46% 32% at 50% 50%, rgba(7, 6, 12, 0.62) 0%, rgba(7, 6, 12, 0.24) 52%, transparent 78%),
+    linear-gradient(
+      to bottom,
+      rgba(9, 8, 15, 0.14) 0%,
+      rgba(9, 8, 15, 0.2) 52%,
+      rgba(9, 8, 15, 0.9) 100%
+    );
   z-index: 3;
   pointer-events: none;
 }
@@ -348,12 +390,13 @@ onUnmounted(() => {
   position: relative;
   z-index: 4;
   text-align: center;
+  pointer-events: none;
 }
 
 .hero-title-wrap {
   display: flex;
   justify-content: center;
-  filter: drop-shadow(0 0 80px rgba(99, 102, 241, 0.3)) drop-shadow(0 0 160px rgba(99, 102, 241, 0.1));
+  filter: drop-shadow(0 6px 28px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 60px rgba(220, 38, 38, 0.22));
 }
 
 .sr-only {
@@ -369,10 +412,11 @@ onUnmounted(() => {
 }
 
 .hero-slogan {
-  font-size: 18px;
-  margin-top: 16px;
+  font-size: 17px;
+  margin-top: 18px;
   letter-spacing: 4px;
   font-family: var(--font-heading);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.92);
 
   .slogan-text {
     font-family: inherit;
@@ -398,6 +442,32 @@ onUnmounted(() => {
 @keyframes scrollBounce {
   0%, 100% { transform: rotate(45deg) translateY(0); opacity: 1; }
   50% { transform: rotate(45deg) translateY(8px); opacity: 0.5; }
+}
+
+.replay-intro-btn {
+  position: absolute;
+  right: 24px;
+  bottom: 86px;
+  z-index: 6;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(9, 8, 15, 0.58);
+  color: rgba(232, 224, 220, 0.62);
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(10px);
+  transition: color 0.22s ease, border-color 0.22s ease, background 0.22s ease, transform 0.25s ease;
+
+  &:hover {
+    color: #fecaca;
+    border-color: rgba(220, 38, 38, 0.52);
+    background: rgba(220, 38, 38, 0.16);
+    transform: rotate(-45deg);
+  }
 }
 
 // === 板块入口 ===
@@ -429,73 +499,79 @@ onUnmounted(() => {
 .section-card {
   display: flex;
   flex-direction: column;
-  padding: 40px 32px;
+  padding: 34px 30px 32px;
   text-decoration: none;
   color: var(--color-ink);
   position: relative;
   min-height: 230px;
   height: 100%;
 
-  .card-icon {
-    width: 64px;
-    height: 64px;
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 26px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .card-roman {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: rgba(232, 226, 218, 0.34);
+    transition: color 0.3s ease;
+  }
+
+  .card-emblem {
+    width: 44px;
+    height: 44px;
     display: grid;
     place-items: center;
-    margin-bottom: 22px;
     color: var(--accent);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-    border-radius: 8px;
-    background:
-      radial-gradient(circle at 28% 18%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 34%),
-      linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 44%, rgba(0, 0, 0, 0.2));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      0 16px 36px color-mix(in srgb, var(--accent) 22%, transparent);
-
-    &::before {
-      content: '';
-      position: absolute;
-      inset: -42% 18% 38% -42%;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.36), transparent 58%);
-      transform: rotate(-12deg);
-      opacity: 0.58;
-      z-index: -1;
-    }
 
     :deep(svg) {
-      width: 48px;
-      height: 48px;
-      filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--accent) 42%, transparent));
-      transition: transform 0.3s ease, filter 0.3s ease;
+      width: 42px;
+      height: 42px;
+      overflow: visible;
+      filter: drop-shadow(0 0 12px color-mix(in srgb, var(--accent) 26%, transparent));
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.32s ease;
     }
 
-    :deep(.icon-fill) {
-      fill: currentColor;
-      opacity: 0.16;
-    }
-
-    :deep(.icon-stroke) {
+    :deep(.emblem-dim) {
       fill: none;
       stroke: currentColor;
-      stroke-width: 1.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      opacity: 0.82;
+      stroke-width: 1.25;
+      stroke-linecap: square;
+      stroke-linejoin: miter;
+      opacity: 0.48;
     }
 
-    :deep(.icon-shell) {
-      opacity: 0.95;
+    :deep(.emblem-stroke) {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.4;
+      stroke-linecap: square;
+      stroke-linejoin: miter;
+      opacity: 0.78;
     }
 
-    :deep(.icon-bright) {
-      stroke-width: 2.1;
-      opacity: 1;
+    :deep(.emblem-bright) {
+      fill: none;
+      stroke: #f6f2ea;
+      stroke-width: 1.55;
+      stroke-linecap: square;
+      stroke-linejoin: miter;
+      opacity: 0.94;
     }
 
-    :deep(.icon-dot) {
+    :deep(.emblem-fill) {
+      fill: currentColor;
+      opacity: 0.24;
+    }
+
+    :deep(.emblem-dot) {
       fill: currentColor;
       opacity: 0.95;
     }
@@ -503,18 +579,19 @@ onUnmounted(() => {
 
   h3 {
     font-family: var(--font-heading);
-    font-size: 28px;
+    font-size: 26px;
     font-weight: 700;
-    color: var(--accent);
-    margin-bottom: 8px;
+    color: #f4f0e8;
+    margin-bottom: 10px;
+    transition: color 0.25s ease;
   }
 
   p {
-    font-size: 15px;
+    font-size: 14.5px;
     color: var(--color-ink-muted);
-    line-height: 1.6;
+    line-height: 1.65;
     min-height: 48px;
-    max-width: 28ch;
+    max-width: 30ch;
     padding-right: 28px;
   }
 
@@ -522,25 +599,28 @@ onUnmounted(() => {
     position: absolute;
     bottom: 28px;
     right: 28px;
-    font-size: 22px;
+    font-size: 20px;
     color: var(--accent);
-    transition: transform 0.3s;
+    opacity: 0.78;
+    transition: transform 0.3s ease, opacity 0.3s ease;
   }
 
   &:hover .card-arrow {
     transform: translateX(6px);
+    opacity: 1;
   }
 
-  &:hover .card-icon {
-    border-color: color-mix(in srgb, var(--accent) 62%, transparent);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      0 18px 44px color-mix(in srgb, var(--accent) 34%, transparent);
+  &:hover h3 {
+    color: var(--accent);
+  }
 
-    :deep(svg) {
-      transform: translateY(-2px) scale(1.05);
-      filter: drop-shadow(0 10px 24px color-mix(in srgb, var(--accent) 52%, transparent));
-    }
+  &:hover .card-roman {
+    color: color-mix(in srgb, var(--accent) 72%, #f4f0e8);
+  }
+
+  &:hover .card-emblem :deep(svg) {
+    transform: translateY(-2px) scale(1.06);
+    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 52%, transparent));
   }
 }
 

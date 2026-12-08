@@ -1,14 +1,22 @@
+from datetime import timedelta
+from io import BytesIO
+from xml.etree import ElementTree as ET
+
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.conf import settings
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
+from PIL import Image
 
-from .admin import MediaImageAdmin, PostAdmin
+from .admin import MediaImageAdmin, MediaImageAdminForm, PostAdmin, PrettyJSONWidget
 from .models import (
     AboutContactLink,
     AboutFacet,
     AboutPage,
+    Category,
+    Comment,
     MediaImage,
     Post,
     PostStatus,
@@ -17,11 +25,20 @@ from .models import (
     SectionPage,
     SectionPageFilter,
     SectionPageTag,
+    Tag,
 )
-from django.utils import timezone
+
+
+def make_test_png_bytes(size=(2, 2), color=(220, 38, 38)) -> bytes:
+    buf = BytesIO()
+    Image.new('RGB', size, color=color).save(buf, format='PNG')
+    return buf.getvalue()
 
 
 class AboutPageApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
     def test_about_endpoint_returns_default_page_content(self):
         response = self.client.get('/api/about/')
 
@@ -44,6 +61,8 @@ class AboutPageApiTests(TestCase):
         )
 
     def test_about_endpoint_uses_editable_admin_content_and_hidden_facets(self):
+        self.client.get('/api/about/')
+
         about_page = AboutPage.objects.create(
             brand_name='Moonlit Studio',
             kicker='ABOUT / MOON',
@@ -113,6 +132,9 @@ class AboutPageApiTests(TestCase):
 
 
 class SectionPageApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
     def test_section_page_endpoint_returns_default_editable_copy(self):
         response = self.client.get('/api/section-pages/ctf/')
 
@@ -126,6 +148,8 @@ class SectionPageApiTests(TestCase):
         self.assertIn('notes', payload['tags'])
 
     def test_section_page_endpoint_uses_admin_copy_and_hides_items(self):
+        self.client.get('/api/section-pages/editing/')
+
         section_page = SectionPage.objects.get(section=Section.EDITING)
         section_page.title = 'New Frame'
         section_page.eyebrow = 'custom eyebrow'
@@ -176,13 +200,34 @@ class PostViewCountTests(TestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(post.views_count, 1)
 
+    def test_increment_views_does_not_overwrite_updated_at(self):
+        post = Post.objects.create(
+            title='Atomic Views Note',
+            slug='atomic-views-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        past = timezone.now() - timedelta(days=3)
+        Post.objects.filter(pk=post.pk).update(updated_at=past)
+        post.refresh_from_db()
+        original_updated_at = post.updated_at
 
-class PostPaginationTests(TestCase):
+        response = self.client.get('/api/posts/atomic-views-note/')
+        post.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['views_count'], 1)
+        self.assertEqual(post.views_count, 1)
+        self.assertEqual(post.updated_at, original_updated_at)
+
+
+class PostPaginationAndSearchTests(TestCase):
     def test_posts_list_respects_page_size_query_param(self):
         for index in range(9):
             Post.objects.create(
-                title=f'CTF note {index}',
-                slug=f'ctf-note-{index}',
+                title=f'Article note {index}',
+                slug=f'article-note-{index}',
                 section=Section.CTF,
                 status=PostStatus.PUBLISHED,
                 published_at=timezone.now(),
@@ -194,6 +239,59 @@ class PostPaginationTests(TestCase):
         payload = response.json()
         self.assertEqual(payload['count'], 9)
         self.assertEqual(len(payload['results']), 8)
+
+    def test_posts_list_supports_higher_page_size_up_to_50_without_n_plus_1(self):
+        category = Category.objects.create(name='Notes', slug='notes', section=Section.CTF)
+        tag = Tag.objects.create(name='Guide', slug='guide')
+        for index in range(12):
+            post = Post.objects.create(
+                title=f'Batch note {index}',
+                slug=f'batch-note-{index}',
+                section=Section.CTF,
+                category=category,
+                status=PostStatus.PUBLISHED,
+                published_at=timezone.now(),
+            )
+            post.tags.add(tag)
+
+        with self.assertNumQueries(3):
+            response = self.client.get('/api/posts/?section=ctf&page_size=20')
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['count'], 12)
+        self.assertEqual(len(payload['results']), 12)
+
+    def test_posts_search_filters_and_deduplicates_multi_tag_matches(self):
+        category = Category.objects.create(name='Notes', slug='notes', section=Section.CTF)
+        tag_a = Tag.objects.create(name='Shader', slug='shader')
+        tag_b = Tag.objects.create(name='WebGL Shader', slug='webgl-shader')
+
+        matched = Post.objects.create(
+            title='Intro Shader Guide',
+            slug='intro-shader-guide',
+            excerpt='Fragment shader breakdown',
+            section=Section.CTF,
+            category=category,
+            status=PostStatus.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        matched.tags.add(tag_a, tag_b)
+
+        Post.objects.create(
+            title='Color Grading Note',
+            slug='color-grading-note',
+            excerpt='LUT workflow',
+            section=Section.EDITING,
+            status=PostStatus.PUBLISHED,
+            published_at=timezone.now(),
+        )
+
+        response = self.client.get('/api/posts/?search=shader')
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['count'], 1)
+        self.assertEqual(payload['results'][0]['slug'], 'intro-shader-guide')
 
 
 class PostAdminWorkspaceTests(TestCase):
@@ -274,7 +372,7 @@ class AdminImageUploadTests(TestCase):
         self.client.force_login(self.user)
         image = SimpleUploadedFile(
             'screen.png',
-            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR',
+            make_test_png_bytes(),
             content_type='image/png',
         )
 
@@ -288,7 +386,7 @@ class AdminImageUploadTests(TestCase):
     def test_anonymous_users_cannot_upload_editor_images(self):
         image = SimpleUploadedFile(
             'screen.png',
-            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR',
+            make_test_png_bytes(),
             content_type='image/png',
         )
 
@@ -303,3 +401,273 @@ class AdminImageUploadTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()['error'], '请选择要上传的图片')
+
+    def test_upload_rejects_svg_xss_payloads(self):
+        self.client.force_login(self.user)
+        svg = SimpleUploadedFile(
+            'payload.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            content_type='image/svg+xml',
+        )
+
+        response = self.client.post(self.url, {'image': svg})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('SVG', response.json()['error'])
+
+    def test_upload_rejects_spoofed_image_mime_with_non_image_bytes(self):
+        self.client.force_login(self.user)
+        fake_png = SimpleUploadedFile(
+            'spoof.png',
+            b'not-really-a-png-file',
+            content_type='image/png',
+        )
+
+        response = self.client.post(self.url, {'image': fake_png})
+
+        self.assertEqual(response.status_code, 400)
+
+
+class SitemapRssHealthAndSiblingNavTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_health_endpoint_reports_ok_and_no_store(self):
+        response = self.client.get('/api/health/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'status': 'ok', 'db': 'ok'})
+        self.assertEqual(response['Cache-Control'], 'no-store')
+
+    def test_dynamic_sitemap_includes_only_published_posts_and_invalidates_cache(self):
+        Post.objects.create(
+            title='Published Demo Note',
+            slug='published-demo-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            content='hello',
+        )
+        Post.objects.create(
+            title='Draft Note',
+            slug='draft-note',
+            section=Section.CTF,
+            status=PostStatus.DRAFT,
+            content='secret',
+        )
+
+        response = self.client.get('/sitemap.xml')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('application/xml', response['Content-Type'])
+        xml = response.content.decode('utf-8')
+        self.assertIn('/ctf</loc>', xml)
+        self.assertIn('/ctf/published-demo-note</loc>', xml)
+        self.assertNotIn('draft-note', xml)
+
+        Post.objects.create(
+            title='Fresh Post',
+            slug='fresh-post',
+            section=Section.GAMES,
+            status=PostStatus.PUBLISHED,
+            content='world',
+        )
+        refreshed = self.client.get('/sitemap.xml').content.decode('utf-8')
+        self.assertIn('/games/fresh-post</loc>', refreshed)
+
+    def test_rss_feed_returns_valid_rss_xml_with_published_posts_only(self):
+        Post.objects.create(
+            title='RSS Public Note',
+            slug='rss-public-note',
+            excerpt='RSS summary text',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            published_at=timezone.now(),
+            content='hello',
+        )
+        Post.objects.create(
+            title='RSS Draft Note',
+            slug='rss-draft-note',
+            section=Section.CTF,
+            status=PostStatus.DRAFT,
+            content='hidden',
+        )
+
+        response = self.client.get('/rss.xml')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('application/rss+xml', response['Content-Type'])
+        root = ET.fromstring(response.content)
+        self.assertEqual(root.tag, 'rss')
+        titles = [elem.text for elem in root.findall('./channel/item/title')]
+        self.assertIn('RSS Public Note', titles)
+        self.assertNotIn('RSS Draft Note', titles)
+
+    def test_post_detail_returns_prev_next_and_prefetched_comments(self):
+        older = Post.objects.create(
+            title='Older Note',
+            slug='older-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            content='old',
+        )
+        middle = Post.objects.create(
+            title='Middle Note',
+            slug='middle-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            content='mid',
+        )
+        newer = Post.objects.create(
+            title='Newer Note',
+            slug='newer-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            content='new',
+        )
+        top_comment = Comment.objects.create(
+            post=middle,
+            nickname='Alice',
+            content='Nice writeup',
+            is_approved=True,
+        )
+        Comment.objects.create(
+            post=middle,
+            parent=top_comment,
+            nickname='Bob',
+            content='Agreed',
+            is_approved=True,
+        )
+        Comment.objects.create(
+            post=middle,
+            parent=top_comment,
+            nickname='Spam',
+            content='Unapproved',
+            is_approved=False,
+        )
+
+        response = self.client.get(f'/api/posts/{middle.slug}/')
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['prev_post'], {'slug': newer.slug, 'title': newer.title})
+        self.assertEqual(data['next_post'], {'slug': older.slug, 'title': older.title})
+        self.assertEqual(len(data['comments']), 1)
+        self.assertEqual(data['comments'][0]['nickname'], 'Alice')
+        self.assertEqual(len(data['comments'][0]['replies']), 1)
+        self.assertEqual(data['comments'][0]['replies'][0]['nickname'], 'Bob')
+
+
+class AdminPlatformTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = get_user_model().objects.create_superuser(
+            username='studio_admin',
+            email='studio@example.com',
+            password='password123',
+        )
+
+    def test_admin_login_and_dashboard_render_custom_studio_theme(self):
+        login_resp = self.client.get('/admin/login/')
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertContains(login_resp, 'admin_theme.css')
+        self.assertContains(login_resp, 'Eclipse')
+
+        self.client.force_login(self.user)
+        Post.objects.create(
+            title='Studio Dashboard Post',
+            slug='studio-dashboard-post',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            views_count=42,
+            content='hello',
+        )
+
+        dash_resp = self.client.get('/admin/')
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, 'Eclipse 内容工作台')
+        self.assertContains(dash_resp, 'Studio Dashboard Post')
+        self.assertContains(dash_resp, '清空缓存')
+
+    def test_all_admin_changelists_render_cleanly(self):
+        self.client.force_login(self.user)
+        cat = Category.objects.create(name='Notes', slug='notes', section=Section.CTF)
+        tag = Tag.objects.create(name='Demo', slug='demo', color='#ef4444')
+        post = Post.objects.create(
+            title='Sample Post',
+            slug='sample-post',
+            section=Section.CTF,
+            category=cat,
+            status=PostStatus.PUBLISHED,
+            content='body',
+        )
+        post.tags.add(tag)
+        Comment.objects.create(post=post, nickname='Reader', content='Great!', is_approved=False)
+
+        urls = [
+            '/admin/blog/post/',
+            f'/admin/blog/post/{post.pk}/change/',
+            '/admin/blog/mediaimage/',
+            '/admin/blog/category/',
+            '/admin/blog/tag/',
+            '/admin/blog/comment/',
+            '/admin/blog/sectionpage/',
+            '/admin/blog/aboutpage/',
+            '/admin/accounts/profile/',
+        ]
+        for url in urls:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f'Failed to render {url}')
+
+    def test_clear_cache_endpoint_requires_staff_and_clears_cache(self):
+        cache.set('test:key', 'value', 60)
+        anon_resp = self.client.post('/admin/blog/clear-cache/')
+        self.assertEqual(anon_resp.status_code, 302)
+        self.assertEqual(cache.get('test:key'), 'value')
+
+        self.client.force_login(self.user)
+        staff_resp = self.client.post('/admin/blog/clear-cache/')
+        self.assertEqual(staff_resp.status_code, 302)
+        self.assertIsNone(cache.get('test:key'))
+
+    def test_duplicate_as_draft_action_clones_post_and_tags(self):
+        tag = Tag.objects.create(name='Notes', slug='notes')
+        post = Post.objects.create(
+            title='Original Note',
+            slug='original-note',
+            section=Section.CTF,
+            status=PostStatus.PUBLISHED,
+            is_featured=True,
+            views_count=99,
+            content='# Steps',
+        )
+        post.tags.add(tag)
+
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            '/admin/blog/post/',
+            {
+                'action': 'duplicate_as_draft',
+                '_selected_action': [str(post.pk)],
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        clone = Post.objects.get(slug='original-note-copy')
+        self.assertEqual(clone.status, PostStatus.DRAFT)
+        self.assertFalse(clone.is_featured)
+        self.assertEqual(clone.views_count, 0)
+        self.assertEqual(list(clone.tags.all()), [tag])
+
+    def test_pretty_json_widget_keeps_chinese_readable(self):
+        widget = PrettyJSONWidget()
+        rendered = widget.format_value({'title': '中文测试', 'items': ['剪辑', '笔记']})
+        self.assertIn('中文测试', rendered)
+        self.assertNotIn('\\u4e2d', rendered)
+
+    def test_media_image_admin_form_rejects_svg(self):
+        svg = SimpleUploadedFile(
+            'evil.svg',
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            content_type='image/svg+xml',
+        )
+        form = MediaImageAdminForm(data={}, files={'image': svg})
+        self.assertFalse(form.is_valid())
+        self.assertIn('image', form.errors)

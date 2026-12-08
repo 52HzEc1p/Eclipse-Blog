@@ -146,36 +146,33 @@ function postTypeLabel(type) {
         </div>
       </component>
 
-      <div v-if="storyPosts.length" class="story-grid">
+      <div v-if="storyPosts.length" class="story-list">
         <component
           :is="linkComponent(post)"
           v-for="(post, index) in storyPosts"
           :key="post.id"
-          class="story-card liquid-glass"
-          :class="{ 'no-cover': !post.cover_image }"
+          class="chronicle-row"
+          :class="{ 'has-thumb': !!post.cover_image }"
           v-bind="linkAttrs(post)"
         >
-          <div class="story-media" v-if="post.cover_image">
-            <img
-              :src="post.cover_image"
-              :alt="post.title"
-              loading="lazy"
-            />
-            <div class="media-overlay">
-              <span class="plus-mark">+</span>
-            </div>
-          </div>
-          <div class="card-copy">
-            <div class="story-meta">
-              <span class="meta-cat">{{ categoryName(post) }}</span>
-              <span class="meta-no">{{ String(index + 2).padStart(2, '0') }}</span>
+          <span class="row-index">{{ String(index + 2).padStart(2, '0') }}</span>
+
+          <div class="row-main">
+            <div class="row-topline">
+              <span class="row-cat">{{ categoryName(post) }}</span>
+              <span class="row-type">{{ postTypeLabel(post.post_type) }}</span>
             </div>
             <h3>{{ post.title }}</h3>
-            <p>{{ post.excerpt }}</p>
-            <div class="story-footer card-footer">
-              <span>{{ postTypeLabel(post.post_type) }}</span>
-              <span>{{ post.views_count || 0 }} reads</span>
-            </div>
+            <p v-if="post.excerpt">{{ post.excerpt }}</p>
+          </div>
+
+          <div v-if="post.cover_image" class="row-thumb">
+            <img :src="post.cover_image" :alt="post.title" loading="lazy" />
+          </div>
+
+          <div class="row-aside">
+            <span class="row-reads">{{ post.views_count || 0 }} reads</span>
+            <span class="row-arrow" aria-hidden="true">→</span>
           </div>
         </component>
       </div>
@@ -350,13 +347,10 @@ function postTypeLabel(type) {
 }
 
 .liquid-glass {
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 36px rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(8px);
+  border-radius: 4px;
+  background: rgba(9, 10, 16, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   position: relative;
   overflow: hidden;
 }
@@ -364,28 +358,28 @@ function postTypeLabel(type) {
 .liquid-glass::before {
   content: '';
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.2), rgba(255,255,255,0.03) 38%, rgba(255,255,255,0.04) 68%, rgba(255,255,255,0.12));
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent), rgba(255, 255, 255, 0.14) 40%, transparent 80%);
+  opacity: 0.7;
   pointer-events: none;
 }
 
 .featured-story {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.82fr);
-  min-height: 480px;
+  min-height: 460px;
   color: inherit;
   text-decoration: none;
-  margin-bottom: 22px;
-  transition: transform 0.28s ease, border-color 0.28s ease;
+  margin-bottom: 34px;
+  transition: transform 0.28s ease, border-color 0.28s ease, background 0.28s ease;
 
   &:hover {
-    transform: translateY(-4px);
-    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    transform: translateY(-2px);
+    background: rgba(12, 14, 22, 0.92);
+    border-color: color-mix(in srgb, var(--accent) 42%, rgba(255, 255, 255, 0.14));
   }
 }
 
@@ -532,40 +526,163 @@ function postTypeLabel(type) {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.story-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-}
-
-.story-card {
+.story-list {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 9, 14, 0.76);
+}
+
+.chronicle-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 26px 24px 26px 22px;
   color: inherit;
   text-decoration: none;
-  transition: transform 0.28s ease, border-color 0.28s ease;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  transition: background 0.25s ease, padding-left 0.25s ease;
 
-  &.no-cover {
-    border-top: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  &.has-thumb {
+    grid-template-columns: 56px minmax(0, 1fr) 156px auto;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 14px;
+    bottom: 14px;
+    width: 2px;
+    background: var(--accent);
+    transform: scaleY(0);
+    transform-origin: center;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   &:hover {
-    transform: translateY(-4px);
-    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-  }
+    background: rgba(255, 255, 255, 0.032);
+    padding-left: 28px;
 
-  .story-media {
-    aspect-ratio: 16 / 10;
-    min-height: 0;
+    &::before {
+      transform: scaleY(1);
+    }
+
+    .row-index {
+      color: var(--accent);
+    }
+
+    .row-main h3 {
+      color: #ffffff;
+    }
+
+    .row-thumb img {
+      transform: scale(1.06);
+    }
+
+    .row-arrow {
+      color: var(--accent);
+      transform: translateX(5px);
+    }
   }
 }
 
-.story-card:hover,
+.row-index {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: rgba(232, 230, 227, 0.38);
+  transition: color 0.25s ease;
+}
+
+.row-main {
+  min-width: 0;
+
+  h3 {
+    margin-top: 8px;
+    font-family: var(--font-heading);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.32;
+    color: #efeae2;
+    transition: color 0.22s ease;
+  }
+
+  p {
+    margin-top: 8px;
+    max-width: 68ch;
+    color: rgba(220, 224, 232, 0.58);
+    font-size: 14px;
+    line-height: 1.65;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+.row-topline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.row-cat {
+  color: color-mix(in srgb, var(--accent) 88%, #ffffff);
+}
+
+.row-type {
+  color: rgba(232, 230, 227, 0.38);
+}
+
+.row-thumb {
+  width: 156px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0d0f18;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.row-aside {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
+
+.row-reads {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(232, 230, 227, 0.46);
+}
+
+.row-arrow {
+  font-size: 18px;
+  color: rgba(232, 230, 227, 0.42);
+  transition: transform 0.25s ease, color 0.25s ease;
+}
+
 .featured-story:hover {
   .story-media img {
-    transform: scale(1.08);
-    filter: saturate(1.08);
+    transform: scale(1.06);
+    filter: saturate(1.06);
   }
 
   .media-overlay {
@@ -577,59 +694,10 @@ function postTypeLabel(type) {
   }
 }
 
-.card-copy {
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-
-  h3 {
-    margin-top: 14px;
-    font-family: var(--font-heading);
-    font-size: 21px;
-    line-height: 1.18;
-    letter-spacing: 0;
-    color: #f5f2ed;
-    text-wrap: balance;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  p {
-    margin-top: 12px;
-    color: rgba(232, 230, 227, 0.58);
-    font-size: 14px;
-    line-height: 1.62;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-}
-
 .empty-state {
   padding: 42px 24px;
   color: rgba(232, 230, 227, 0.6);
   text-align: center;
-}
-
-.meta-cat {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  color: color-mix(in srgb, var(--accent) 85%, white);
-}
-
-.meta-no {
-  color: color-mix(in srgb, var(--accent) 70%, white);
-  opacity: 0.65;
-}
-
-.card-footer {
-  margin-top: auto;
-  padding-top: 14px;
 }
 
 @media (max-width: 980px) {
@@ -642,8 +710,12 @@ function postTypeLabel(type) {
     min-height: 340px;
   }
 
-  .story-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .chronicle-row.has-thumb {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .row-thumb {
+    display: none;
   }
 }
 
@@ -669,8 +741,23 @@ function postTypeLabel(type) {
     min-height: 260px;
   }
 
-  .story-grid {
-    grid-template-columns: 1fr;
+  .chronicle-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 20px 16px;
+
+    &:hover {
+      padding-left: 20px;
+    }
+  }
+
+  .row-index {
+    display: none;
+  }
+
+  .row-aside {
+    justify-content: space-between;
+    padding-top: 4px;
   }
 }
 </style>

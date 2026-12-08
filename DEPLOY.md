@@ -19,6 +19,7 @@ DJANGO_ENV=prod
 DJANGO_ALLOWED_HOSTS=example.com,www.example.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://example.com,https://www.example.com
 DJANGO_CORS_ORIGINS=
+DJANGO_SITE_URL=https://example.com
 ```
 
 同源部署时不需要额外 CORS 来源。真实密钥和 `.env` 不提交仓库。
@@ -48,6 +49,6 @@ cd /srv/eclipse/backend
 
 项目附带 `nginx.conf.example`，用于已配置 HTTPS 的站点。先设置自己的证书路径和域名，再通过 `nginx -t` 检查后加载。生产配置会强制 HTTPS，并使用安全 Cookie。
 
-网页资源来自 `frontend/dist`，API 和后台转发给 Gunicorn，上传文件由 `/media/` 提供。这里不配置对其他目录的静态访问。
+网页资源来自 `frontend/dist`，API、后台、`/sitemap.xml` 和 `/rss.xml` 转发给 Gunicorn，上传文件由 `/media/` 提供。这里不配置对其他目录的静态访问。
 
-上线后检查首页、三个分区、About、文章配图、后台登录和图片上传。运行数据应单独备份，不能通过提交 Git 的方式备份。
+上线后检查首页、三个分区、About、文章配图、后台登录、图片上传，以及 `/api/health/`、`/sitemap.xml` 和 `/rss.xml`。运行数据应单独备份，不能通过提交 Git 的方式备份。

@@ -1,0 +1,196 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static blog_admin_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/dashboard.css' %}">
+{% endblock %}
+
+{% block coltype %}colMS{% endblock %}
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+
+{% block content %}
+{% get_admin_dashboard_data as dash %}
+
+<div id="content-main">
+  <section class="ec-dash" aria-label="内容工作台概览">
+    <div class="ec-dash-hero">
+      <div>
+        <h2>Eclipse 内容工作台</h2>
+        <p>共 {{ dash.post_stats.published }} 篇已发布内容 · {{ dash.post_stats.draft }} 篇草稿 · 累计 {{ dash.post_stats.total_views }} 次阅读</p>
+      </div>
+      <div class="ec-dash-actions">
+        <a class="ec-dash-btn ec-dash-btn--primary" href="{% url 'admin:blog_post_add' %}">+ 写新文章</a>
+        <a class="ec-dash-btn" href="{% url 'admin:blog_mediaimage_add' %}">上传图片</a>
+        {% if dash.about_page_id %}
+          <a class="ec-dash-btn" href="{% url 'admin:blog_aboutpage_change' dash.about_page_id %}">编辑 About</a>
+        {% endif %}
+        <form method="post" action="{% url 'admin_clear_cache' %}" style="display:inline;">
+          {% csrf_token %}
+          <button type="submit" class="ec-dash-btn">清空缓存</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="ec-kpi-grid">
+      <a class="ec-kpi-card" href="{% url 'admin:blog_post_changelist' %}?status__exact=published">
+        <span class="ec-kpi-label">已发布文章 <span class="ec-badge ec-badge--published">LIVE</span></span>
+        <span class="ec-kpi-value">{{ dash.post_stats.published }}</span>
+        <span class="ec-kpi-sub">草稿 {{ dash.post_stats.draft }} 篇 · 精选 {{ dash.post_stats.featured }} 篇</span>
+      </a>
+
+      <a class="ec-kpi-card" href="{% url 'admin:blog_post_changelist' %}?section__exact=ctf">
+        <span class="ec-kpi-label">Articles <span class="ec-badge ec-badge--ctf">POSTS</span></span>
+        <span class="ec-kpi-value">{{ dash.post_stats.ctf }}</span>
+        <span class="ec-kpi-sub">文章与笔记归档</span>
+      </a>
+
+      <a class="ec-kpi-card" href="{% url 'admin:blog_post_changelist' %}?section__exact=editing">
+        <span class="ec-kpi-label">Projects <span class="ec-badge ec-badge--editing">WORK</span></span>
+        <span class="ec-kpi-value">{{ dash.post_stats.editing }}</span>
+        <span class="ec-kpi-sub">作品与视频展示</span>
+      </a>
+
+      <a class="ec-kpi-card" href="{% url 'admin:blog_post_changelist' %}?section__exact=games">
+        <span class="ec-kpi-label">Gallery <span class="ec-badge ec-badge--games">MEDIA</span></span>
+        <span class="ec-kpi-value">{{ dash.post_stats.games }}</span>
+        <span class="ec-kpi-sub">影像与灵感收藏</span>
+      </a>
+
+      <a class="ec-kpi-card" href="{% url 'admin:blog_comment_changelist' %}{% if dash.comment_stats.pending %}?is_approved__exact=0{% endif %}">
+        <span class="ec-kpi-label">
+          评论审核
+          {% if dash.comment_stats.pending %}
+            <span class="ec-badge ec-badge--warn">待审 {{ dash.comment_stats.pending }}</span>
+          {% else %}
+            <span class="ec-badge ec-badge--published">已清零</span>
+          {% endif %}
+        </span>
+        <span class="ec-kpi-value">{{ dash.comment_stats.approved }}</span>
+        <span class="ec-kpi-sub">已通过 {{ dash.comment_stats.approved }} · 待审 {{ dash.comment_stats.pending }}</span>
+      </a>
+
+      <a class="ec-kpi-card" href="{% url 'admin:blog_mediaimage_changelist' %}">
+        <span class="ec-kpi-label">图床与阅读</span>
+        <span class="ec-kpi-value">{{ dash.media_count }}</span>
+        <span class="ec-kpi-sub">已上传图片 · 总阅读 {{ dash.post_stats.total_views }}</span>
+      </a>
+    </div>
+
+    <div class="ec-panel">
+      <div class="ec-panel-head">
+        <h3>页面文案快捷编辑</h3>
+        <a href="{% url 'admin:blog_sectionpage_changelist' %}">全部页面配置 →</a>
+      </div>
+      <div class="ec-shortcut-row">
+        {% if dash.about_page_id %}
+          <a class="ec-shortcut-chip" href="{% url 'admin:blog_aboutpage_change' dash.about_page_id %}">About 页面与联系方式</a>
+        {% endif %}
+        {% if dash.section_page_ids.ctf %}
+          <a class="ec-shortcut-chip" href="{% url 'admin:blog_sectionpage_change' dash.section_page_ids.ctf %}">Articles 页面文案</a>
+        {% endif %}
+        {% if dash.section_page_ids.editing %}
+          <a class="ec-shortcut-chip" href="{% url 'admin:blog_sectionpage_change' dash.section_page_ids.editing %}">Projects 页面文案</a>
+        {% endif %}
+        {% if dash.section_page_ids.games %}
+          <a class="ec-shortcut-chip" href="{% url 'admin:blog_sectionpage_change' dash.section_page_ids.games %}">Gallery 页面文案</a>
+        {% endif %}
+        <a class="ec-shortcut-chip" href="{% url 'admin:blog_post_changelist' %}?status__exact=draft">查看全部草稿 ({{ dash.post_stats.draft }})</a>
+        <a class="ec-shortcut-chip" href="{% url 'blog:health-check' %}" target="_blank" rel="noopener">API 健康检查 ↗</a>
+      </div>
+    </div>
+
+    <div class="ec-dash-split">
+      <div class="ec-panel">
+        <div class="ec-panel-head">
+          <h3>最近更新</h3>
+          <a href="{% url 'admin:blog_post_changelist' %}">全部文章 →</a>
+        </div>
+        <ul class="ec-post-list">
+          {% for post in dash.recent_posts %}
+            <li class="ec-post-item">
+              <div class="ec-post-item-main">
+                <a class="ec-post-item-title" href="{% url 'admin:blog_post_change' post.pk %}">{{ post.title }}</a>
+                <div class="ec-post-item-meta">
+                  <span class="ec-badge ec-badge--{{ post.section }}">{{ post.get_section_display }}</span>
+                  {% if post.status == 'published' %}
+                    <span class="ec-badge ec-badge--published">已发布</span>
+                  {% else %}
+                    <span class="ec-badge ec-badge--draft">草稿</span>
+                  {% endif %}
+                  <span>{{ post.updated_at|date:"Y-m-d H:i" }}</span>
+                </div>
+              </div>
+              {% if post.status == 'published' %}
+                <a class="ec-front-link" href="/{{ post.section }}/{{ post.slug }}" target="_blank" rel="noopener">查看 ↗</a>
+              {% endif %}
+            </li>
+          {% empty %}
+            <li class="ec-post-item"><span style="color:var(--ec-muted);">暂无文章</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="ec-panel">
+        <div class="ec-panel-head">
+          <h3>热门阅读排行</h3>
+          <a href="{% url 'admin:blog_post_changelist' %}?o=-8">按阅读排序 →</a>
+        </div>
+        <ul class="ec-post-list">
+          {% for post in dash.top_posts %}
+            <li class="ec-post-item">
+              <div class="ec-post-item-main">
+                <a class="ec-post-item-title" href="{% url 'admin:blog_post_change' post.pk %}">{{ post.title }}</a>
+                <div class="ec-post-item-meta">
+                  <span class="ec-badge ec-badge--{{ post.section }}">{{ post.get_section_display }}</span>
+                  <span>{{ post.views_count }} 次阅读</span>
+                </div>
+              </div>
+              <a class="ec-front-link" href="/{{ post.section }}/{{ post.slug }}" target="_blank" rel="noopener">查看 ↗</a>
+            </li>
+          {% empty %}
+            <li class="ec-post-item"><span style="color:var(--ec-muted);">暂无已发布文章</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+</div>
+{% endblock %}
+
+{% block sidebar %}
+<div id="content-related">
+  <div class="module" id="recent-actions-module">
+    <h2>{% translate 'Recent actions' %}</h2>
+    <h3>{% translate 'My actions' %}</h3>
+    {% load log %}
+    {% get_admin_log 10 as admin_log for_user user %}
+    {% if not admin_log %}
+      <p>{% translate 'None available' %}</p>
+    {% else %}
+      <ul class="actionlist">
+        {% for entry in admin_log %}
+          <li class="{% if entry.is_addition %}addlink{% endif %}{% if entry.is_change %}changelink{% endif %}{% if entry.is_deletion %}deletelink{% endif %}">
+            <span class="visually-hidden">{% if entry.is_addition %}{% translate 'Added:' %}{% elif entry.is_change %}{% translate 'Changed:' %}{% elif entry.is_deletion %}{% translate 'Deleted:' %}{% endif %}</span>
+            {% if entry.is_deletion or not entry.get_admin_url %}
+              {{ entry.object_repr }}
+            {% else %}
+              <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+            {% endif %}
+            <br>
+            {% if entry.content_type %}
+              <span class="mini quiet">{% filter capfirst %}{{ entry.content_type.name }}{% endfilter %}</span>
+            {% else %}
+              <span class="mini quiet">{% translate 'Unknown content' %}</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

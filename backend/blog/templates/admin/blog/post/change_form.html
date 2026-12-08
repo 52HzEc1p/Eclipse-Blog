@@ -9,6 +9,10 @@
 <div class="studio-bar">
   <a class="studio-back" href="{% url 'admin:blog_post_changelist' %}">← 文章列表</a>
   <span id="studio-save-status" role="status" aria-live="polite">正在加载编辑器…</span>
+  <span id="studio-word-count" class="studio-word-count" aria-live="polite"></span>
+  {% if original.pk and original.status == 'published' %}
+    <a class="studio-preview-link" href="/{{ original.section }}/{{ original.slug }}" target="_blank" rel="noopener">前台查看 ↗</a>
+  {% endif %}
   <button type="button" id="studio-toggle-settings" aria-expanded="false" aria-controls="studio-settings">文章设置</button>
   {% if has_change_permission or has_add_permission %}<input type="submit" name="_continue" value="保存文章" class="default">{% endif %}
 </div>

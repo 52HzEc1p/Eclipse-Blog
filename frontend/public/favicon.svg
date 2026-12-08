@@ -1,1 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#090c16"/><circle cx="32" cy="32" r="19" fill="none" stroke="#a78bfa" stroke-width="3"/><circle cx="40" cy="26" r="18" fill="#090c16"/><circle cx="49" cy="17" r="3" fill="#22d3ee"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <radialGradient id="eclipseAura" cx="50%" cy="42%" r="56%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.42"/>
+      <stop offset="48%" stop-color="#991b1b" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#070509" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crimsonCorona" x1="32" y1="8" x2="32" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fee2e2"/>
+      <stop offset="22%" stop-color="#ef4444"/>
+      <stop offset="64%" stop-color="#991b1b"/>
+      <stop offset="100%" stop-color="#450a0a" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="brandSteel" x1="32" y1="7" x2="32" y2="57" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fdfaf4"/>
+      <stop offset="58%" stop-color="#e7ded1"/>
+      <stop offset="100%" stop-color="#fca5a5"/>
+    </linearGradient>
+    <linearGradient id="tileEdge" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.46"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#7f1d1d" stop-opacity="0.28"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian gothic tile -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#080509" stroke="url(#tileEdge)" stroke-width="1.4"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#eclipseAura)"/>
+
+  <!-- The Eclipse: crimson corona ring + slightly offset dark umbra disc -->
+  <circle cx="32" cy="31" r="21" stroke="url(#crimsonCorona)" stroke-width="3.2"/>
+  <circle cx="32" cy="32.4" r="19.1" fill="#070509"/>
+
+  <!-- Forged Brand of Sacrifice (tapered blade spear + sleek angular rune) -->
+  <path
+    d="M32 7L33.5 12.2V51.2L32 57L30.5 51.2V12.2L32 7Z"
+    fill="url(#brandSteel)"
+  />
+  <path
+    d="M25.6 13.2L19.6 22.8L32 32.8L41.4 42.4L32 55.6"
+    stroke="url(#brandSteel)"
+    stroke-width="2.35"
+    stroke-linecap="round"
+    stroke-linejoin="miter"
+    stroke-miterlimit="8"
+  />
+  <path
+    d="M38.4 13.2L44.4 22.8L32 32.8L22.6 42.4L32 55.6"
+    stroke="url(#brandSteel)"
+    stroke-width="2.35"
+    stroke-linecap="round"
+    stroke-linejoin="miter"
+    stroke-miterlimit="8"
+  />
+</svg>

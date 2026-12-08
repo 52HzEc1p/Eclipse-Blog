@@ -7,11 +7,31 @@ const props = defineProps({
   post: { type: Object, required: true },
   sectionLabel: { type: String, default: '' },
   sectionClass: { type: String, default: '' },
+  sectionPath: { type: String, default: '' },
+})
+
+const resolvedSectionPath = computed(() => {
+  if (props.sectionPath) return props.sectionPath
+  const sec = props.post?.section
+  if (sec === 'ctf' || sec === 'editing' || sec === 'games') return `/${sec}`
+  return '/'
 })
 
 const renderedContent = computed(() => renderMarkdown(props.post.content))
 const tocItems = computed(() => extractTOC(props.post.content).filter(item => item.level <= 3))
 const mobileTocOpen = ref(false)
+const activeSlug = ref('')
+const showBackToTop = ref(false)
+const articleBodyRef = ref(null)
+
+// 图片灯箱状态
+const lightbox = ref({
+  open: false,
+  src: '',
+  alt: '',
+  zoomed: false,
+})
+let scrollRaf = 0
 
 // 发布日期只展示年月日，避免原始 ISO 串直接上屏
 const formattedDate = computed(() => {
@@ -52,30 +72,110 @@ const videoEmbed = computed(() => {
   return null
 })
 
-// 代码块: 添加语言标签 + 复制按钮
+// 代码块 + 阅读进度 + 目录高亮 + 灯箱快捷键
 onMounted(() => {
-  window.addEventListener('scroll', updateProgress)
-  updateProgress()
+  window.addEventListener('scroll', handleScroll, { passive: true })
+  window.addEventListener('keydown', handleKeydown)
+  updateScrollState()
 
   nextTick(() => {
     enhanceCodeBlocks()
+    updateActiveHeading()
   })
 })
 
 onUnmounted(() => {
-  window.removeEventListener('scroll', updateProgress)
+  window.removeEventListener('scroll', handleScroll)
+  window.removeEventListener('keydown', handleKeydown)
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
+  document.body.style.overflow = ''
 })
 
 watch(() => props.post.id, () => {
+  closeLightbox()
+  mobileTocOpen.value = false
   nextTick(() => {
     enhanceCodeBlocks()
+    updateScrollState()
   })
 })
 
-function updateProgress() {
+function handleScroll() {
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    updateScrollState()
+  })
+}
+
+function updateScrollState() {
   const scrollTop = window.scrollY
   const docHeight = document.documentElement.scrollHeight - window.innerHeight
   progress.value = docHeight > 0 ? Math.min(100, (scrollTop / docHeight) * 100) : 0
+  showBackToTop.value = scrollTop > 360
+  updateActiveHeading()
+}
+
+function updateActiveHeading() {
+  if (!tocItems.value.length || !articleBodyRef.value) {
+    activeSlug.value = ''
+    return
+  }
+  const headings = Array.from(articleBodyRef.value.querySelectorAll('h1[id], h2[id], h3[id]'))
+  if (!headings.length) return
+
+  const offset = 132
+  let current = headings[0].id
+  for (const el of headings) {
+    if (el.getBoundingClientRect().top <= offset) {
+      current = el.id
+    } else {
+      break
+    }
+  }
+  activeSlug.value = current
+}
+
+function scrollToHeading(slug) {
+  mobileTocOpen.value = false
+  const target = document.getElementById(slug)
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    activeSlug.value = slug
+  }
+}
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function handleBodyClick(event) {
+  const target = event.target
+  if (!(target instanceof HTMLImageElement)) return
+  if (target.closest('a')) return
+  openLightbox(target.currentSrc || target.src, target.alt || '')
+}
+
+function openLightbox(src, alt) {
+  if (!src) return
+  lightbox.value = { open: true, src, alt, zoomed: false }
+  document.body.style.overflow = 'hidden'
+}
+
+function closeLightbox() {
+  if (!lightbox.value.open) return
+  lightbox.value = { open: false, src: '', alt: '', zoomed: false }
+  document.body.style.overflow = ''
+}
+
+function toggleLightboxZoom() {
+  lightbox.value.zoomed = !lightbox.value.zoomed
+}
+
+function handleKeydown(event) {
+  if (event.key === 'Escape' && lightbox.value.open) {
+    closeLightbox()
+  }
 }
 
 function enhanceCodeBlocks() {
@@ -170,8 +270,8 @@ function enhanceCodeBlocks() {
           :key="`mobile-${item.slug}-${item.level}`"
           :href="`#${item.slug}`"
           class="mobile-toc-link"
-          :class="`level-${item.level}`"
-          @click="mobileTocOpen = false"
+          :class="[`level-${item.level}`, { active: activeSlug === item.slug }]"
+          @click.prevent="scrollToHeading(item.slug)"
         >
           {{ item.text }}
         </a>
@@ -227,7 +327,45 @@ function enhanceCodeBlocks() {
         </div>
 
         <!-- 文章正文 -->
-        <div class="article-body" v-html="renderedContent"></div>
+        <div
+          ref="articleBodyRef"
+          class="article-body"
+          v-html="renderedContent"
+          @click="handleBodyClick"
+        ></div>
+
+        <!-- 底部阅读导航 -->
+        <footer class="article-footer-nav">
+          <router-link :to="resolvedSectionPath" class="back-list-btn">
+            <span aria-hidden="true">←</span>
+            <span>返回 {{ sectionLabel || '列表' }}</span>
+          </router-link>
+
+          <nav
+            v-if="post.prev_post || post.next_post"
+            class="sibling-nav"
+            aria-label="上一篇与下一篇"
+          >
+            <router-link
+              v-if="post.prev_post"
+              :to="`${resolvedSectionPath}/${post.prev_post.slug}`"
+              class="sibling-card prev"
+            >
+              <span class="sibling-label">← 上一篇</span>
+              <strong>{{ post.prev_post.title }}</strong>
+            </router-link>
+            <div v-else class="sibling-placeholder"></div>
+
+            <router-link
+              v-if="post.next_post"
+              :to="`${resolvedSectionPath}/${post.next_post.slug}`"
+              class="sibling-card next"
+            >
+              <span class="sibling-label">下一篇 →</span>
+              <strong>{{ post.next_post.title }}</strong>
+            </router-link>
+          </nav>
+        </footer>
       </article>
 
       <aside v-if="tocItems.length" class="toc-panel" aria-label="文章目录">
@@ -238,7 +376,8 @@ function enhanceCodeBlocks() {
             :key="`${item.slug}-${item.level}`"
             :href="`#${item.slug}`"
             class="toc-link"
-            :class="`level-${item.level}`"
+            :class="[`level-${item.level}`, { active: activeSlug === item.slug }]"
+            @click.prevent="scrollToHeading(item.slug)"
           >
             {{ item.text }}
           </a>
@@ -247,16 +386,75 @@ function enhanceCodeBlocks() {
       </div>
 
     </div>
+
+    <!-- 回到顶部 -->
+    <button
+      v-show="showBackToTop"
+      type="button"
+      class="back-to-top"
+      :class="{ 'with-mobile-toc': tocItems.length > 0 }"
+      aria-label="回到顶部"
+      title="回到顶部"
+      @click="scrollToTop"
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 15l-6-6-6 6" />
+      </svg>
+    </button>
+
+    <!-- 图片灯箱 -->
+    <Teleport to="body">
+      <div
+        v-if="lightbox.open"
+        class="img-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="图片放大预览"
+        @click.self="closeLightbox"
+      >
+        <div class="lightbox-toolbar">
+          <span v-if="lightbox.alt" class="lightbox-caption">{{ lightbox.alt }}</span>
+          <span v-else class="lightbox-hint">点击图片可切换缩放 · ESC 退出</span>
+          <button
+            type="button"
+            class="lightbox-close"
+            aria-label="关闭预览"
+            @click="closeLightbox"
+          >
+            ×
+          </button>
+        </div>
+        <div class="lightbox-stage" :class="{ zoomed: lightbox.zoomed }" @click.self="closeLightbox">
+          <img
+            :src="lightbox.src"
+            :alt="lightbox.alt"
+            @click="toggleLightboxZoom"
+          />
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .post-detail {
+  --detail-accent: var(--color-ctf);
+  --detail-accent-soft: rgba(34, 211, 238, 0.14);
   padding: 88px 0 110px;
   min-height: 100vh;
   background:
-    radial-gradient(circle at 18% 0%, rgba(34, 211, 238, 0.09), transparent 32%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent 28%);
+    radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--detail-accent) 11%, transparent), transparent 34%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.012), transparent 28%);
+
+  &.editing {
+    --detail-accent: var(--color-editing);
+    --detail-accent-soft: rgba(244, 114, 182, 0.14);
+  }
+
+  &.games {
+    --detail-accent: #d4a574;
+    --detail-accent-soft: rgba(212, 165, 116, 0.16);
+  }
 }
 
 .container {
@@ -281,16 +479,16 @@ function enhanceCodeBlocks() {
 
 .toc-inner {
   padding: 18px 16px;
-  border: 1px solid rgba(34, 211, 238, 0.12);
-  border-radius: 8px;
-  background: rgba(9, 12, 18, 0.62);
-  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid color-mix(in srgb, var(--detail-accent) 42%, transparent);
+  border-radius: 4px;
+  background: rgba(9, 10, 16, 0.86);
 }
 
 .toc-kicker {
   display: block;
   margin-bottom: 12px;
-  color: var(--color-ctf);
+  color: var(--detail-accent);
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -298,44 +496,53 @@ function enhanceCodeBlocks() {
 
 .toc-link {
   display: block;
-  padding: 7px 0;
+  padding: 7px 0 7px 8px;
+  margin-left: -8px;
   color: rgba(224, 227, 229, 0.62);
   font-size: 13px;
   line-height: 1.35;
   text-decoration: none;
   border-top: 1px solid rgba(255, 255, 255, 0.045);
-  transition: color 0.2s ease, transform 0.2s ease;
+  border-left: 2px solid transparent;
+  transition: color 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
 
   &:hover {
-    color: #8ef7ff;
+    color: color-mix(in srgb, var(--detail-accent) 76%, #ffffff);
     transform: translateX(3px);
   }
 
+  &.active {
+    color: color-mix(in srgb, var(--detail-accent) 82%, #ffffff);
+    font-weight: 600;
+    border-left-color: var(--detail-accent);
+  }
+
   &.level-3 {
-    padding-left: 12px;
+    padding-left: 18px;
     font-size: 12px;
     color: rgba(224, 227, 229, 0.5);
+
+    &.active {
+      color: color-mix(in srgb, var(--detail-accent) 82%, #ffffff);
+    }
   }
 }
 
 // === 统一文章卡片 ===
 .article-card {
   min-width: 0;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012)),
-    rgba(12, 13, 19, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  box-shadow:
-    0 18px 70px rgba(0, 0, 0, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: rgba(10, 11, 17, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-top: 1px solid color-mix(in srgb, var(--detail-accent) 44%, rgba(255, 255, 255, 0.12));
+  border-radius: 4px;
+  box-shadow: 0 22px 68px rgba(0, 0, 0, 0.44);
   overflow: hidden;
   padding: 40px 50px 48px;
 }
 
 .article-divider {
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.28), transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--detail-accent) 42%, transparent), rgba(255, 255, 255, 0.08) 55%, transparent);
   margin: 26px 0 30px;
 }
 
@@ -345,10 +552,10 @@ function enhanceCodeBlocks() {
   top: 0;
   left: 0;
   height: 2px;
-  background: var(--color-ctf);
+  background: var(--detail-accent);
   z-index: 200;
   transition: width 0.1s linear;
-  box-shadow: 0 0 8px rgba(34, 211, 238, 0.4);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--detail-accent) 55%, transparent);
 }
 
 .mobile-toc {
@@ -395,11 +602,22 @@ function enhanceCodeBlocks() {
   line-height: 1.35;
   text-decoration: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-left: 2px solid transparent;
+
+  &.active {
+    color: #8ef7ff;
+    font-weight: 600;
+    border-left-color: var(--color-ctf);
+  }
 
   &.level-3 {
     padding-left: 22px;
     color: rgba(224, 247, 250, 0.58);
     font-size: 13px;
+
+    &.active {
+      color: #8ef7ff;
+    }
   }
 }
 
@@ -420,7 +638,7 @@ function enhanceCodeBlocks() {
 
   &.ctf { color: var(--color-ctf); background: rgba(34, 211, 238, 0.1); border: 1px solid rgba(34, 211, 238, 0.18); }
   &.editing { color: var(--color-editing); background: rgba(244, 114, 182, 0.1); border: 1px solid rgba(244, 114, 182, 0.18); }
-  &.games { color: var(--color-games); background: rgba(167, 139, 250, 0.1); border: 1px solid rgba(167, 139, 250, 0.18); }
+  &.games { color: #d4a574; background: rgba(212, 165, 116, 0.12); border: 1px solid rgba(212, 165, 116, 0.24); }
 }
 
 .article-title {
@@ -530,9 +748,9 @@ function enhanceCodeBlocks() {
     line-height: 1.18;
     margin: 34px 0 14px;
     padding: 10px 0 10px 14px;
-    border-left: 3px solid var(--color-ctf);
-    border-bottom: 1px solid rgba(34, 211, 238, 0.16);
-    background: linear-gradient(90deg, rgba(34, 211, 238, 0.07), transparent 70%);
+    border-left: 3px solid var(--detail-accent);
+    border-bottom: 1px solid color-mix(in srgb, var(--detail-accent) 20%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--detail-accent) 8%, transparent), transparent 70%);
   }
   :deep(h3) {
     font-size: 17.5px;
@@ -559,13 +777,13 @@ function enhanceCodeBlocks() {
   }
 
   :deep(a) {
-    color: var(--color-ctf);
+    color: var(--detail-accent);
     text-decoration: none;
     transition: color 0.2s;
   }
 
   :deep(a:hover) {
-    color: #67e8f9;
+    color: color-mix(in srgb, var(--detail-accent) 75%, #ffffff);
   }
 
   :deep(ul), :deep(ol) {
@@ -576,25 +794,25 @@ function enhanceCodeBlocks() {
   :deep(li) {
     margin: 6px 0;
     padding: 6px 10px 6px 12px;
-    border-left: 2px solid rgba(34, 211, 238, 0.22);
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.022);
+    border-left: 2px solid color-mix(in srgb, var(--detail-accent) 28%, transparent);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.02);
   }
 
   :deep(strong) {
-    color: #eefcff;
+    color: #f6f2eb;
     font-weight: 700;
   }
 
   :deep(blockquote) {
-    border-left: 3px solid var(--color-ctf);
+    border-left: 3px solid var(--detail-accent);
     padding: 14px 18px;
     margin: 22px 0;
     background:
-      linear-gradient(90deg, rgba(34, 211, 238, 0.1), rgba(34, 211, 238, 0.03)),
-      rgba(255, 255, 255, 0.025);
-    border-radius: 0 8px 8px 0;
-    color: rgba(221, 245, 250, 0.78);
+      linear-gradient(90deg, color-mix(in srgb, var(--detail-accent) 10%, transparent), transparent),
+      rgba(255, 255, 255, 0.02);
+    border-radius: 0 4px 4px 0;
+    color: rgba(232, 234, 238, 0.8);
 
     p { margin: 6px 0; }
   }
@@ -620,7 +838,7 @@ function enhanceCodeBlocks() {
     }
 
     th {
-      background: rgba(34, 211, 238, 0.08);
+      background: color-mix(in srgb, var(--detail-accent) 9%, transparent);
       font-weight: 600;
       color: var(--color-ink);
     }
@@ -634,10 +852,10 @@ function enhanceCodeBlocks() {
   :deep(pre.hljs-code) {
     position: relative;
     background:
-      linear-gradient(180deg, rgba(34, 211, 238, 0.055), transparent 48%),
+      linear-gradient(180deg, color-mix(in srgb, var(--detail-accent) 6%, transparent), transparent 48%),
       #090b12;
-    border: 1px solid rgba(34, 211, 238, 0.2);
-    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--detail-accent) 22%, transparent);
+    border-radius: 4px;
     padding: 38px 16px 16px;
     overflow-x: auto;
     margin: 18px 0;
@@ -670,12 +888,11 @@ function enhanceCodeBlocks() {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: #041015;
-    background: var(--color-ctf);
+    color: #080a0f;
+    background: var(--detail-accent);
     padding: 3px 10px;
-    border-radius: 9999px;
-    border: 1px solid rgba(142, 247, 255, 0.68);
-    box-shadow: 0 0 16px rgba(34, 211, 238, 0.18);
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--detail-accent) 65%, #ffffff);
   }
 
   // 复制按钮
@@ -758,11 +975,15 @@ function enhanceCodeBlocks() {
   :deep(code:not(.hljs)) {
     font-family: var(--font-mono);
     font-size: 0.9em;
-    background: rgba(34, 211, 238, 0.12);
-    border: 1px solid rgba(34, 211, 238, 0.12);
+    background: var(--detail-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--detail-accent) 22%, transparent);
     padding: 2px 6px;
-    border-radius: 5px;
-    color: #8ef7ff;
+    border-radius: 4px;
+    color: color-mix(in srgb, var(--detail-accent) 78%, #ffffff);
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    vertical-align: baseline;
   }
 
   // 图片
@@ -773,12 +994,124 @@ function enhanceCodeBlocks() {
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
     display: block;
+    cursor: zoom-in;
+    transition: border-color 0.22s ease, transform 0.22s ease;
+
+    &:hover {
+      border-color: color-mix(in srgb, var(--detail-accent) 44%, transparent);
+    }
   }
 
   :deep(hr) {
     border: none;
     border-top: 1px solid var(--color-hairline);
     margin: 32px 0;
+  }
+}
+
+// === 底部阅读导航 ===
+.article-footer-nav {
+  max-width: 760px;
+  margin: 44px auto 0;
+  padding-top: 26px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.back-list-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(224, 234, 246, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+
+  &:hover {
+    color: color-mix(in srgb, var(--detail-accent) 82%, #ffffff);
+    border-color: color-mix(in srgb, var(--detail-accent) 48%, transparent);
+    background: color-mix(in srgb, var(--detail-accent) 10%, transparent);
+  }
+}
+
+.sibling-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sibling-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.024);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+
+  &.next {
+    text-align: right;
+  }
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--detail-accent) 44%, transparent);
+    background: color-mix(in srgb, var(--detail-accent) 8%, transparent);
+    transform: translateY(-2px);
+  }
+
+  .sibling-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: color-mix(in srgb, var(--detail-accent) 82%, #ffffff);
+    letter-spacing: 0.04em;
+  }
+
+  strong {
+    font-size: 14px;
+    line-height: 1.45;
+    color: #eef4ff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+// === 回到顶部 ===
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 205;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--detail-accent) 34%, transparent);
+  background: rgba(9, 10, 16, 0.88);
+  color: color-mix(in srgb, var(--detail-accent) 82%, #ffffff);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    color: #ffffff;
+    border-color: color-mix(in srgb, var(--detail-accent) 72%, transparent);
+    background: color-mix(in srgb, var(--detail-accent) 20%, transparent);
   }
 }
 
@@ -795,23 +1128,20 @@ function enhanceCodeBlocks() {
   .toc-panel {
     display: none;
   }
+
+  .mobile-toc {
+    display: block;
+  }
+
+  .back-to-top.with-mobile-toc {
+    right: 16px;
+    bottom: 72px;
+  }
 }
 
 @media (max-width: 768px) {
   .container {
     padding: 0;
-  }
-
-  .article-layout {
-    display: block;
-  }
-
-  .toc-panel {
-    display: none;
-  }
-
-  .mobile-toc {
-    display: block;
   }
 
   .article-card {
@@ -824,6 +1154,106 @@ function enhanceCodeBlocks() {
   .article-body {
     font-size: 14.5px;
     line-height: 1.68;
+  }
+
+  .sibling-nav {
+    grid-template-columns: 1fr;
+  }
+
+  .sibling-card.next {
+    text-align: left;
+  }
+
+  .sibling-placeholder {
+    display: none;
+  }
+}
+</style>
+
+<style lang="scss">
+.img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(5, 7, 13, 0.9);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px 24px;
+}
+
+.lightbox-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  color: rgba(232, 238, 255, 0.78);
+  font-size: 13px;
+}
+
+.lightbox-caption,
+.lightbox-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightbox-hint {
+  color: rgba(200, 210, 235, 0.56);
+  font-size: 12px;
+}
+
+.lightbox-close {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f6ff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.2s ease, border-color 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(34, 211, 238, 0.5);
+  }
+}
+
+.lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+
+  img {
+    max-width: 92vw;
+    max-height: calc(100vh - 96px);
+    object-fit: contain;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    cursor: zoom-in;
+    transition: transform 0.22s ease;
+  }
+
+  &.zoomed {
+    align-items: flex-start;
+    justify-content: flex-start;
+
+    img {
+      max-width: none;
+      max-height: none;
+      margin: auto;
+      cursor: zoom-out;
+    }
   }
 }
 </style>

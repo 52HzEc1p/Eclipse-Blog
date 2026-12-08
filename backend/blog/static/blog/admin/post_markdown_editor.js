@@ -17,6 +17,7 @@
     if (!textarea || !layout) return;
     const form = textarea.closest('form');
     const status = document.getElementById('studio-save-status');
+    const wordCountEl = document.getElementById('studio-word-count');
     const notice = document.getElementById('studio-draft-notice');
     const settingsButton = document.getElementById('studio-toggle-settings');
     const original = textarea.value;
@@ -31,6 +32,16 @@
       status.textContent = message;
       status.classList.toggle('is-error', error);
     }
+    function updateWordCount(text) {
+      if (!wordCountEl) return;
+      const source = (text ?? textarea.value ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!-]/g, ' ');
+      const cjk = (source.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
+      const latin = (source.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').match(/[A-Za-z0-9_]+/g) || []).length;
+      const total = cjk + latin;
+      const minutes = Math.max(1, Math.ceil(total / 320));
+      wordCountEl.textContent = `${total.toLocaleString('zh-CN')} 字 · 约 ${minutes} 分钟`;
+    }
+    updateWordCount(original);
     function snapshot() {
       return { title: document.getElementById('id_title').value,
         excerpt: document.getElementById('id_excerpt').value,
@@ -79,6 +90,7 @@
     function onChange() {
       if (!ready) return;
       syncBody();
+      updateWordCount(textarea.value);
       window.clearTimeout(timer);
       timer = window.setTimeout(persistDraft, 500);
       showStatus(pendingDraft ? '请先恢复或丢弃旧草稿，再继续自动备份' : '有未保存修改');
@@ -266,7 +278,7 @@
           hljs: { enable: true, lineNumber: false },
           theme: { current: isDark() ? 'dark' : 'light', path: `${layout.dataset.vendor}/dist/css/content-theme` },
         },
-        upload: { handler: uploadImages, accept: imageInput.accept, max: 20 * 1024 * 1024 },
+        upload: { handler: uploadImages, accept: imageInput.accept, max: 10 * 1024 * 1024 },
         input: onChange,
         after() {
           window.clearTimeout(fallback);
@@ -276,6 +288,7 @@
           const loadingEdits = textarea.value;
           if (loadingEdits !== original) editor.setValue(loadingEdits);
           ready = true;
+          updateWordCount(textarea.value);
           textarea.hidden = true;
           document.body.classList.add('studio-ready');
           if (hasErrors) { layout.classList.add('settings-open'); settingsButton.setAttribute('aria-expanded', 'true'); }

@@ -1,0 +1,44 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:"Eclipse Admin" }}{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="icon" type="image/svg+xml" href="{% static 'blog/admin/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'blog/admin/admin_theme.css' %}">
+{% endblock %}
+
+{% block extrahead %}
+{{ block.super }}
+<script src="{% static 'blog/admin/admin_ux.js' %}" defer></script>
+{% endblock %}
+
+{% block branding %}
+<div id="site-name">
+  <a class="ec-brand-link" href="{% url 'admin:index' %}">
+    <img class="ec-brand-logo" src="{% static 'blog/admin/favicon.svg' %}" alt="Eclipse" />
+    <span class="ec-brand-name">Eclipse</span>
+    <span class="ec-brand-sub">Studio</span>
+  </a>
+</div>
+{% if user.is_anonymous %}
+  {% include "admin/color_theme_toggle.html" %}
+{% endif %}
+{% endblock %}
+
+{% block userlinks %}
+  <a class="ec-header-pill" href="/" target="_blank" rel="noopener">前台站点 ↗</a>
+  <a class="ec-header-pill" href="{% url 'sitemap_xml' %}" target="_blank" rel="noopener">Sitemap</a>
+  <a class="ec-header-pill" href="{% url 'rss_feed_xml' %}" target="_blank" rel="noopener">RSS</a>
+  {% if user.has_usable_password %}
+    <a href="{% url 'admin:password_change' %}">修改密码</a> /
+  {% endif %}
+  <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+    {% csrf_token %}
+    <button type="submit">退出登录</button>
+  </form>
+  {% include "admin/color_theme_toggle.html" %}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}
