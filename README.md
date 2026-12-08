@@ -4,7 +4,7 @@
 
 Eclipse 是我基于 Vue 3、Vite 和 Django 开发的个人博客模板。首页以 WebGL 魔眼睁眼动画开场，整体偏暗黑风格，动效比较多。内容分为三个栏目，可以按自己的需要重新命名和安排，文章、页面文案和联系方式都能在 Django 后台直接编辑。
 
-**[下载服务器部署包（v0.1.0）](https://github.com/52HzEc1p/Eclipse-Blog/releases/download/v0.1.0/Eclipse-Blog-a868489-deploy.zip)** · [查看版本说明](https://github.com/52HzEc1p/Eclipse-Blog/releases/tag/v0.1.0) · [源码部署说明](DEPLOY.md)
+**[下载服务器部署包（v0.2.0）](https://github.com/52HzEc1p/Eclipse-Blog/releases/download/v0.2.0/Eclipse-Blog-v0.2.0-deploy.zip)** · [查看版本说明](https://github.com/52HzEc1p/Eclipse-Blog/releases/tag/v0.2.0) · [源码部署说明](DEPLOY.md)
 
 ![Eclipse 首页示例](docs/screenshots/home.png)
 
@@ -26,16 +26,16 @@ Eclipse 是我基于 Vue 3、Vite 和 Django 开发的个人博客模板。首�
 
 ## 下载与服务器部署
 
-想直接部署并体验新版内容，建议克隆仓库或下载最新源码按 [DEPLOY.md](DEPLOY.md) 构建；`v0.1.0` 部署包是早期打包版本，暂未包含后续更新。
+想把博客直接放到服务器上，日常在后台写文章、改文案，下载部署包就可以。
 
 | 下载方式 | 适合用途 | 包含内容 |
 |---|---|---|
-| 克隆仓库或下载源码（Source code） | 获取最新界面与后台功能，或继续修改样式和动效 | 完整前后端源码，需要安装前端依赖并构建 |
-| [服务器部署包（v0.1.0）](https://github.com/52HzEc1p/Eclipse-Blog/releases/download/v0.1.0/Eclipse-Blog-a868489-deploy.zip) | 快速试用早期版本，省去首次前端构建 | Django 后端、已生成的 `frontend/dist`、示例素材和部署说明 |
+| [服务器部署包（v0.2.0）](https://github.com/52HzEc1p/Eclipse-Blog/releases/download/v0.2.0/Eclipse-Blog-v0.2.0-deploy.zip) | 直接部署上线，平时在后台更新内容 | Django 后端、已构建的 `frontend/dist`、示例素材和部署说明 |
+| 克隆仓库或下载源码（Source code） | 修改前端配置、布局和动效，继续开发 | 完整前后端源码，需要自己安装前端依赖并构建 |
 
-如果使用 `v0.1.0` 部署包，首次部署不用在服务器上安装 Node.js，后端仍需 Python 3.12+、Nginx 和 HTTPS，大致步骤如下：
+部署包已经带好了构建好的网页文件，首次部署不用在服务器上安装 Node.js，也不用执行 `npm run build`。后端仍需要 Python 3.12+，并配合 Nginx 和 HTTPS 使用，大致步骤如下：
 
-1. 下载 `Eclipse-Blog-a868489-deploy.zip`，把包内 `Eclipse-Blog` 文件夹里的内容放到服务器的项目目录。
+1. 下载 `Eclipse-Blog-v0.2.0-deploy.zip`，把包内 `Eclipse-Blog` 文件夹里的内容放到服务器的项目目录。
 2. 按包内 `README.md` 安装 Python 依赖，在 `backend/.env` 里填写密钥、域名和可信的 HTTPS 来源地址。
 3. 运行数据库迁移并收集静态文件，用 `createsuperuser` 创建管理员账号。想先看示例文章，可以运行 `seed_demo`。
 4. 配置 Gunicorn 让后端常驻运行，再按 `nginx.conf.example` 配置 Nginx 和 HTTPS，网站根目录指向 `frontend/dist`。
